@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { parseMap } from './grid';
-import { canMoveTo, moveUnit, reachableTiles } from './movement';
+import { canMoveTo, findPath, moveUnit, reachableTiles } from './movement';
 import type { Unit } from './types';
 
 const u = (id: string, x: number, y: number, movement = 2): Unit => ({
@@ -14,9 +14,14 @@ describe('movement', () => {
     expect(tiles).toHaveLength(4);
   });
 
-  it('cannot cross rocks, water or other units', () => {
-    const s = parseMap(['.#.', '.~.', '...'], [u('a', 0, 0, 2), u('b', 0, 1)]);
+  it('cannot cross rocks or other units', () => {
+    const s = parseMap(['.#.', '...', '...'], [u('a', 0, 0, 2), u('b', 0, 1)]);
     expect(reachableTiles(s, 'a')).toEqual([]);
+  });
+
+  it('can wade through water', () => {
+    const s = parseMap(['.~.'], [u('a', 0, 0, 2)]);
+    expect(reachableTiles(s, 'a')).toEqual([{ x: 1, y: 0 }, { x: 2, y: 0 }]);
   });
 
   it('paths around obstacles within movement budget', () => {
@@ -32,5 +37,22 @@ describe('movement', () => {
     expect(next.units[0]?.pos).toEqual({ x: 2, y: 0 });
     expect(s.units[0]?.pos).toEqual({ x: 0, y: 0 });
     expect(() => moveUnit(s, 'a', { x: 0, y: 0 })).toThrow();
+  });
+});
+
+describe('findPath', () => {
+  it('returns the step-by-step path around obstacles', () => {
+    const s = parseMap(['.#.', '...'], [u('a', 0, 0, 4)]);
+    expect(findPath(s, 'a', { x: 2, y: 0 })).toEqual([
+      { x: 0, y: 1 },
+      { x: 1, y: 1 },
+      { x: 2, y: 1 },
+      { x: 2, y: 0 },
+    ]);
+  });
+
+  it('returns undefined for unreachable tiles', () => {
+    const s = parseMap(['.#.', '...'], [u('a', 0, 0, 3)]);
+    expect(findPath(s, 'a', { x: 2, y: 0 })).toBeUndefined();
   });
 });

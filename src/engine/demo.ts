@@ -7,14 +7,14 @@ const unit = (u: Omit<Unit, 'hp'>): Unit => ({ ...u, hp: u.maxHp });
 export function createDemoState(): GameState {
   return parseMap(
     [
-      '..""..#.',
-      '.B""....',
+      '..""....',
+      '..""....',
       '....~~..',
-      '..#.~~.B',
+      '....~~..',
       '........',
-      '.""..#..',
       '."".....',
-      'B.....B.',
+      '."".....',
+      '........',
     ],
     [
       unit({ id: 'p1', species: 'charmander', side: 'player', pos: { x: 2, y: 4 }, maxHp: 3, movement: 3 }),

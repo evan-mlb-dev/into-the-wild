@@ -24,6 +24,10 @@ export interface Unit {
   readonly maxHp: number;
   /** Number of tiles the unit can walk per turn. */
   readonly movement: number;
+  /** Already moved this turn. */
+  readonly moved?: boolean;
+  /** Already used a move this turn (a unit cannot move after acting). */
+  readonly acted?: boolean;
 }
 
 export interface GameState {

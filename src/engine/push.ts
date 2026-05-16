@@ -1,3 +1,4 @@
+import { dealDamage } from './damage';
 import { getUnit, isSolid, step, unitAt, updateUnit } from './grid';
 import type { Direction, GameState } from './types';
 
@@ -21,10 +22,7 @@ export interface PushResult {
 export function push(state: GameState, unitId: string, dir: Direction): PushResult {
   const unit = getUnit(state, unitId);
   const to = step(unit.pos, dir);
-  const damage = (s: GameState, id: string) => {
-    const u = getUnit(s, id);
-    return updateUnit(s, id, { hp: Math.max(0, u.hp - BUMP_DAMAGE) });
-  };
+  const damage = (s: GameState, id: string) => dealDamage(s, id, BUMP_DAMAGE);
 
   if (isSolid(state, to)) {
     return { state: damage(state, unitId), outcome: { kind: 'blocked-by-terrain' } };

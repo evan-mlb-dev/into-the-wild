@@ -9,7 +9,8 @@
     "preview": "vite preview",
     "test": "vitest run",
     "test:watch": "vitest",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "sprites": "node scripts/fetch-sprites.mjs"
   },
   "dependencies": {
     "phaser": "^4.2.1"

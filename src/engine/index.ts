@@ -2,4 +2,8 @@ export * from './types';
 export * from './grid';
 export * from './movement';
 export * from './push';
+export * from './damage';
 export * from './demo';
+export * from './moves';
+export * from './attack';
+export * from './turn';
