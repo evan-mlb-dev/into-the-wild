@@ -1,4 +1,7 @@
 import { getUnit, updateUnit } from './grid';
+import type { Category } from './moves';
+import { speciesOf } from './species';
+import { typeMultiplier, type PokeType } from './types-chart';
 import type { GameState } from './types';
 
 /** Removes `amount` HP from a unit, never going below 0. A unit at 0 HP is KO. */
@@ -9,4 +12,36 @@ export function dealDamage(state: GameState, unitId: string, amount: number): Ga
 
 export function isKO(state: GameState, unitId: string): boolean {
   return getUnit(state, unitId).hp <= 0;
+}
+
+export type Effectiveness = 'immune' | 'resisted' | 'neutral' | 'super';
+
+export interface DamageSource {
+  readonly type: PokeType;
+  readonly category: Category;
+}
+
+export interface DamageCalc {
+  readonly amount: number;
+  readonly multiplier: number;
+  readonly effectiveness: Effectiveness;
+  /** Defense that took 1 damage off, if any. */
+  readonly reducedBy: 'armor' | 'barrier' | null;
+}
+
+/**
+ * Small-number damage in the spirit of Into the Breach:
+ * base damage, +1 per super-effective step (x2), -1 per resisted step (x0.5), 0 if immune,
+ * then -1 from armor (physical) or barrier (special). Never below 0.
+ */
+export function computeDamage(base: number, source: DamageSource, defenderSpecies: string): DamageCalc {
+  const def = speciesOf(defenderSpecies);
+  const multiplier = typeMultiplier(source.type, def.types);
+  if (multiplier === 0) return { amount: 0, multiplier, effectiveness: 'immune', reducedBy: null };
+
+  const steps = Math.round(Math.log2(multiplier));
+  const effectiveness: Effectiveness = steps > 0 ? 'super' : steps < 0 ? 'resisted' : 'neutral';
+  const reducedBy = source.category === 'physical' && def.armor ? 'armor' : source.category === 'special' && def.barrier ? 'barrier' : null;
+  const amount = Math.max(0, base + steps - (reducedBy ? 1 : 0));
+  return { amount, multiplier, effectiveness, reducedBy };
 }

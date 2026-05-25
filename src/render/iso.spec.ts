@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { parseMap } from '../engine';
-import { gridToScreen, pickTile, screenToGrid, TILE_H, TILE_W, WATER_DIP } from './iso';
+import { gridToScreen, pickTile, screenToGrid, TILE_H, TILE_W, visibleSurface, WATER_DIP } from './iso';
 
 const origin = { x: 200, y: 50 };
 
@@ -44,5 +44,29 @@ describe('pickTile', () => {
 
   it('returns undefined outside the board', () => {
     expect(pickTile(state, origin, { x: 0, y: 0 })).toBeUndefined();
+  });
+});
+
+describe('visibleSurface', () => {
+  const state = parseMap(['...', '.~.', '...']);
+
+  it('is the full diamond for ground tiles', () => {
+    expect(visibleSurface(state, origin, { x: 0, y: 0 })).toHaveLength(4);
+  });
+
+  it('clips a lowered tile where higher tiles in front hide it', () => {
+    const poly = visibleSurface(state, origin, { x: 1, y: 1 });
+    const ground = gridToScreen(origin, { x: 1, y: 1 });
+    // Nothing of the visible water surface reaches below the front land tiles' top edges.
+    for (const p of poly) {
+      const edgeY = ground.y + TILE_H / 2 - (Math.abs(p.x - ground.x) * TILE_H) / TILE_W;
+      expect(p.y).toBeLessThanOrEqual(edgeY + 1e-6);
+    }
+    expect(Math.max(...poly.map((p) => p.y))).toBeLessThan(ground.y + TILE_H / 2 + WATER_DIP);
+  });
+
+  it('does not clip against neighboring water', () => {
+    const pool = parseMap(['~~', '~~']);
+    expect(visibleSurface(pool, origin, { x: 0, y: 0 })).toHaveLength(4);
   });
 });

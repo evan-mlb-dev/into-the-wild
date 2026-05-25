@@ -1,4 +1,5 @@
 import Phaser from 'phaser';
+import { textStyle } from './text';
 
 /** Plain HUD button: framed label, hover highlight, click callback. */
 export class Button extends Phaser.GameObjects.Container {
@@ -17,7 +18,7 @@ export class Button extends Phaser.GameObjects.Container {
     scene.add.existing(this);
     this.g = scene.add.graphics();
     const text = scene.add
-      .text(bw / 2, bh / 2, label, { fontFamily: 'monospace', fontSize: '9px', color: '#e6ebf2' })
+      .text(bw / 2, bh / 2, label, textStyle(9, '#e6ebf2', { fontStyle: 'bold' }))
       .setOrigin(0.5);
     const zone = scene.add.zone(0, 0, bw, bh).setOrigin(0).setInteractive({ useHandCursor: true });
     zone.on(Phaser.Input.Events.GAMEOBJECT_POINTER_OVER, () => this.redraw(true));

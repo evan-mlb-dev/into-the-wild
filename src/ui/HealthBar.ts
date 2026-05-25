@@ -30,7 +30,13 @@ export class HealthBar extends Phaser.GameObjects.Graphics {
   /** Horizontal shake offset, tweened on damage. */
   shake = 0;
 
-  constructor(scene: Phaser.Scene, hp: number, maxHp: number) {
+  constructor(
+    scene: Phaser.Scene,
+    hp: number,
+    maxHp: number,
+    /** Armor (-1 physical) and barrier (-1 special) icons drawn right of the bar. */
+    private readonly defenses: { armor?: boolean; barrier?: boolean } = {},
+  ) {
     super(scene);
     this.hp = hp;
     this.maxHp = maxHp;
@@ -129,6 +135,23 @@ export class HealthBar extends Phaser.GameObjects.Graphics {
       this.fillStyle(c.light).fillRect(sx, sy, segW, 1);
       this.fillStyle(c.dark).fillRect(sx, sy + SEG_H - 1, segW, 1);
     }
+
+    let ix = x0 + w + 1;
+    if (this.defenses.armor) ix = this.drawShield(ix, y0, 0xb7bcc6, 0x6c7280);
+    if (this.defenses.barrier) this.drawShield(ix, y0, 0xb9a3ff, 0x6a52c9);
+  }
+
+  /** 7x9 pixel shield icon with outline; returns the x after it. */
+  private drawShield(x: number, y: number, light: number, dark: number): number {
+    const rows = ['0111110', '1222221', '1233321', '1233321', '1233321', '1223221', '0122210', '0012100', '0001000'];
+    const colors = [0, OUTLINE, light, dark];
+    rows.forEach((row, ry) =>
+      [...row].forEach((ch, rx) => {
+        const c = colors[Number(ch)];
+        if (c) this.fillStyle(c).fillRect(x + rx, y + ry, 1, 1);
+      }),
+    );
+    return x + 8;
   }
 
   override destroy(fromScene?: boolean): void {

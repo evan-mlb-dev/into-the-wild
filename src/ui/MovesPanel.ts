@@ -1,6 +1,7 @@
 import Phaser from 'phaser';
 import type { MoveDef, MoveId } from '../engine';
 import { displayName, hex, moveSummary, TYPE_COLORS } from './format';
+import { textStyle } from './text';
 
 /**
  * Bottom-left panel listing the selected Pokémon's moves. Click a move (or press 1-3)
@@ -12,10 +13,10 @@ const BTN_H = 24;
 const GAP = 3;
 const HEADER_H = 14;
 
-const TITLE = { fontFamily: 'monospace', fontSize: '8px', color: '#8a95a8' };
-const NAME = { fontFamily: 'monospace', fontSize: '8px', color: '#e6ebf2' };
-const SUB = { fontFamily: 'monospace', fontSize: '7px', color: '#9aa5b8' };
-const DESC = { fontFamily: 'monospace', fontSize: '7px', color: '#c8cdd8', wordWrap: { width: W - 8 } };
+const TITLE = textStyle(8, '#8a95a8', { fontStyle: 'bold' });
+const NAME = textStyle(8, '#e6ebf2', { fontStyle: 'bold' });
+const SUB = textStyle(7, '#9aa5b8');
+const DESC = textStyle(7, '#c8cdd8', { wordWrap: { width: W - 8 } });
 
 interface Button {
   readonly move: MoveDef;

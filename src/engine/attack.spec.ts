@@ -43,7 +43,7 @@ describe('projectile', () => {
     const s = parseMap(['.....'], [me(0, 0), u('a', 2, 0), u('b', 3, 0)]);
     const effects = resolveMove(s, 'me', 'ember', { x: 4, y: 0 });
     expect(effects).toEqual([
-      { kind: 'damage', at: { x: 2, y: 0 }, amount: 1 },
+      { kind: 'damage', at: { x: 2, y: 0 }, amount: 1, source: { type: 'fire', category: 'special' } },
       { kind: 'push', at: { x: 2, y: 0 }, dir: 'right' },
     ]);
   });

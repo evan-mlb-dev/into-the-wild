@@ -1,17 +1,26 @@
-import { dealDamage } from './damage';
+import { computeDamage, dealDamage, type DamageSource, type Effectiveness } from './damage';
 import { DIRECTIONS, getUnit, inBounds, isSolid, samePos, step, unitAt, updateUnit } from './grid';
 import { MOVES, type MoveDef, type MoveId } from './moves';
 import { push } from './push';
+import { xpFromEvents } from './xp';
 import type { Direction, GameState, Position } from './types';
 
 /** An atomic consequence of a move, applied in order. Effects target tiles, not units. */
 export type Effect =
-  | { readonly kind: 'damage'; readonly at: Position; readonly amount: number }
+  /** `amount` is the base damage; with a `source`, type matchups and armor/barrier apply. */
+  | { readonly kind: 'damage'; readonly at: Position; readonly amount: number; readonly source?: DamageSource }
   | { readonly kind: 'push'; readonly at: Position; readonly dir: Direction };
 
 /** What actually happened when effects were applied, for animation. */
 export type BattleEvent =
-  | { readonly kind: 'damage'; readonly unitId: string; readonly amount: number; readonly hp: number }
+  | {
+      readonly kind: 'damage';
+      readonly unitId: string;
+      readonly amount: number;
+      readonly hp: number;
+      readonly effectiveness: Effectiveness;
+      readonly reducedBy: 'armor' | 'barrier' | null;
+    }
   | { readonly kind: 'push'; readonly unitId: string; readonly from: Position; readonly to: Position; readonly dir: Direction }
   | {
       readonly kind: 'bump';
@@ -64,9 +73,13 @@ export function isValidTarget(state: GameState, unitId: string, moveId: MoveId, 
   return validTargets(state, unitId, moveId).some((p) => samePos(p, target));
 }
 
+function damageEffect(move: MoveDef, at: Position): Effect {
+  return { kind: 'damage', at, amount: move.damage, source: { type: move.type, category: move.category } };
+}
+
 function hitEffects(move: MoveDef, at: Position, pushDir: Direction | null): Effect[] {
   const effects: Effect[] = [];
-  if (move.damage > 0) effects.push({ kind: 'damage', at, amount: move.damage });
+  if (move.damage > 0) effects.push(damageEffect(move, at));
   if (pushDir) effects.push({ kind: 'push', at, dir: pushDir });
   return effects;
 }
@@ -90,7 +103,7 @@ export function resolveMove(state: GameState, unitId: string, moveId: MoveId, ta
       return hit ? hitEffects(move, hit, OPPOSITE[dir]) : [];
     }
     case 'artillery': {
-      const effects: Effect[] = move.damage > 0 ? [{ kind: 'damage', at: target, amount: move.damage }] : [];
+      const effects: Effect[] = move.damage > 0 ? [damageEffect(move, target)] : [];
       if (move.push) {
         for (const d of DIRECTIONS) {
           const p = step(target, d);
@@ -114,8 +127,18 @@ export function applyEffects(state: GameState, effects: readonly Effect[]): { st
     const target = unitAt(s, e.at);
     if (!target) continue;
     if (e.kind === 'damage') {
-      s = dealDamage(s, target.id, e.amount);
-      events.push({ kind: 'damage', unitId: target.id, amount: e.amount, hp: getUnit(s, target.id).hp });
+      const calc = e.source
+        ? computeDamage(e.amount, e.source, target.species)
+        : { amount: e.amount, effectiveness: 'neutral' as const, reducedBy: null };
+      s = dealDamage(s, target.id, calc.amount);
+      events.push({
+        kind: 'damage',
+        unitId: target.id,
+        amount: calc.amount,
+        hp: getUnit(s, target.id).hp,
+        effectiveness: calc.effectiveness,
+        reducedBy: calc.reducedBy,
+      });
       continue;
     }
     const result = push(s, target.id, e.dir);
@@ -148,10 +171,12 @@ export function useMove(
   unitId: string,
   moveId: MoveId,
   target: Position,
-): { state: GameState; events: BattleEvent[]; effects: Effect[] } {
+): { state: GameState; events: BattleEvent[]; effects: Effect[]; xpGained: number } {
   if (!canAct(state, unitId)) throw new Error(`Unit ${unitId} cannot act`);
   if (!isValidTarget(state, unitId, moveId, target)) throw new Error(`Invalid target for ${moveId}`);
   const effects = resolveMove(state, unitId, moveId, target);
   const result = applyEffects(state, effects);
-  return { ...result, effects, state: updateUnit(result.state, unitId, { acted: true, moved: true }) };
+  const xpGained = xpFromEvents(state, result.state, unitId, result.events);
+  const xp = (getUnit(result.state, unitId).xp ?? 0) + xpGained;
+  return { ...result, effects, xpGained, state: updateUnit(result.state, unitId, { acted: true, moved: true, xp }) };
 }

@@ -57,6 +57,49 @@ export function pickTile(state: GameState, origin: IsoOrigin, p: ScreenPoint): P
   return best;
 }
 
+/** Keeps the part of a convex polygon on the side of line a->b where `inside` is true (Sutherland-Hodgman). */
+function clipHalfPlane(poly: ScreenPoint[], a: ScreenPoint, b: ScreenPoint, keepAbove: boolean): ScreenPoint[] {
+  const side = (p: ScreenPoint) => {
+    // Line y at p.x; "above" means smaller screen y.
+    const t = (p.x - a.x) / (b.x - a.x);
+    return a.y + (b.y - a.y) * t - p.y; // > 0 when p is above the line
+  };
+  const inside = (p: ScreenPoint) => (keepAbove ? side(p) >= -1e-6 : side(p) <= 1e-6);
+  const out: ScreenPoint[] = [];
+  poly.forEach((cur, i) => {
+    const prev = poly[(i + poly.length - 1) % poly.length]!;
+    const curIn = inside(cur);
+    const prevIn = inside(prev);
+    if (curIn !== prevIn) {
+      const sp = side(prev);
+      const sc = side(cur);
+      const t = sp / (sp - sc);
+      out.push({ x: prev.x + (cur.x - prev.x) * t, y: prev.y + (cur.y - prev.y) * t });
+    }
+    if (curIn) out.push(cur);
+  });
+  return out;
+}
+
+/**
+ * Visible outline of a tile surface. A lowered tile is partly hidden behind higher tiles
+ * in front of it ((x+1, y) and (x, y+1)); highlights use this so they don't spill onto them.
+ */
+export function visibleSurface(state: GameState, origin: IsoOrigin, pos: Position): ScreenPoint[] {
+  let poly = diamond(surfaceAt(state, origin, pos));
+  const own = elevation(state.tiles[pos.y * state.width + pos.x]?.terrain);
+  if (own === 0) return poly;
+  const [, right, bottom, left] = diamond(gridToScreen(origin, pos)) as [ScreenPoint, ScreenPoint, ScreenPoint, ScreenPoint];
+  const higher = (p: Position) => {
+    if (p.x >= state.width || p.y >= state.height) return false;
+    return elevation(state.tiles[p.y * state.width + p.x]?.terrain) < own;
+  };
+  // The front neighbors' ground-level top edges are the ground diamond's lower edges.
+  if (higher({ x: pos.x + 1, y: pos.y })) poly = clipHalfPlane(poly, bottom, right, true);
+  if (higher({ x: pos.x, y: pos.y + 1 })) poly = clipHalfPlane(poly, left, bottom, true);
+  return poly;
+}
+
 /** Diamond corners (top, right, bottom, left) of a tile whose ground center is `c`, raised by `lift`. */
 export function diamond(c: ScreenPoint, lift = 0): ScreenPoint[] {
   const y = c.y - lift;

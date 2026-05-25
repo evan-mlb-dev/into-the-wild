@@ -184,7 +184,7 @@ function drawBankShadow(g: Phaser.GameObjects.Graphics, state: GameState, pos: P
 const BOARD_TEXTURE = 'board';
 
 /** Draws the static board and bakes it into a single image at depth 0. */
-export function drawBoard(scene: Phaser.Scene, state: GameState, origin: IsoOrigin): void {
+export function drawBoard(scene: Phaser.Scene, state: GameState, origin: IsoOrigin, width: number, height: number): void {
   const g = scene.make.graphics({}, false);
   const order: Position[] = [];
   for (let y = 0; y < state.height; y++) for (let x = 0; x < state.width; x++) order.push({ x, y });
@@ -209,7 +209,7 @@ export function drawBoard(scene: Phaser.Scene, state: GameState, origin: IsoOrig
   }
 
   if (scene.textures.exists(BOARD_TEXTURE)) scene.textures.remove(BOARD_TEXTURE);
-  g.generateTexture(BOARD_TEXTURE, scene.scale.width, scene.scale.height);
+  g.generateTexture(BOARD_TEXTURE, width, height);
   g.destroy();
   scene.add.image(0, 0, BOARD_TEXTURE).setOrigin(0).setDepth(0);
 }
