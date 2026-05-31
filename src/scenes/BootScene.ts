@@ -1,10 +1,11 @@
 import Phaser from 'phaser';
-import { createDemoState } from '../engine';
+import { SPECIES } from '../engine';
 import { createAnims, loadManifests, loadSheets } from '../render/pmdSprites';
 
 /** Loads PMD manifests, then their sprite sheets, then builds the animations. */
 export class BootScene extends Phaser.Scene {
-  private readonly species = [...new Set(createDemoState().units.map((u) => u.species))];
+  /** Every species a mission can use (demo and random battles). */
+  private readonly species = Object.keys(SPECIES);
 
   constructor() {
     super('boot');

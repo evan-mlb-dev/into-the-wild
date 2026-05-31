@@ -22,6 +22,11 @@ const SPECIES = {
   squirtle: '0007',
   spearow: '0021',
   geodude: '0074',
+  rattata: '0019',
+  ekans: '0023',
+  machop: '0066',
+  pikachu: '0025',
+  exeggcute: '0102',
 };
 
 const WANTED_ANIMS = ['Idle', 'Walk', 'Attack', 'Hurt', 'Faint'];

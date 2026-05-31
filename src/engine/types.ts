@@ -24,6 +24,8 @@ export interface Unit {
   readonly maxHp: number;
   /** Number of tiles the unit can walk per turn. */
   readonly movement: number;
+  /** Alpha variant: +1 HP and +1 damage on every damaging move (Into the Breach's Alpha Vek). */
+  readonly alpha?: boolean;
   /** Experience points (see xp.ts for levels). */
   readonly xp?: number;
   /** Already moved this turn. */
@@ -40,6 +42,49 @@ export interface GameState {
   readonly units: readonly Unit[];
   /** Attacks telegraphed by the enemy, resolved in order when the player ends the turn. */
   readonly intents?: readonly Intent[];
+  /** Buildings to protect. They block movement and stay as rubble once destroyed. */
+  readonly structures?: readonly Structure[];
+  /** Region trust: every point of damage to a building costs 1. At 0, the run is lost. */
+  readonly trust?: number;
+  readonly maxTrust?: number;
+  /** Player turns completed so far (0 during the opening enemy phase). */
+  readonly turn?: number;
+  /** The mission is won once this many player turns have been survived. */
+  readonly maxTurns?: number;
+  /** Wild Pokémon announced to emerge on a tile after a countdown. */
+  readonly spawns?: readonly Spawn[];
+  /** Mission schedule: after player turn `turn` ends (0 = opening), announce a spawn emerging `delay` turns later. */
+  readonly reinforcements?: readonly Reinforcement[];
+  /** Tiles where reinforcements may appear. Defaults to the whole board. */
+  readonly spawnZone?: readonly Position[];
+  /** Counter for ids of spawned units. */
+  readonly nextSpawnId?: number;
+}
+
+export interface Spawn {
+  readonly id: string;
+  readonly species: string;
+  readonly pos: Position;
+  /** Player turns left before it emerges; it emerges during the enemy phase where this reaches 0. */
+  readonly turnsLeft: number;
+  readonly alpha?: boolean;
+}
+
+export interface Reinforcement {
+  readonly turn: number;
+  readonly species: string;
+  readonly delay: number;
+  readonly alpha?: boolean;
+}
+
+export type StructureKind = 'house' | 'manor';
+
+export interface Structure {
+  readonly id: string;
+  readonly kind: StructureKind;
+  readonly pos: Position;
+  readonly hp: number;
+  readonly maxHp: number;
 }
 
 /**

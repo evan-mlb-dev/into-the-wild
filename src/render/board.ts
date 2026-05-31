@@ -151,13 +151,26 @@ function drawSides(g: Phaser.GameObjects.Graphics, c: ScreenPoint, depth: number
   const down = (p: ScreenPoint, dy: number) => ({ x: p.x, y: p.y + dy });
   faces.forEach(([a, b], i) => {
     g.fillStyle(style.face[i]!).fillPoints(toPoints([a, b, down(b, depth), down(a, depth)]), true);
-    g.fillStyle(style.lip[i]!).fillPoints(toPoints([a, b, down(b, 3), down(a, 3)]), true);
-    for (let k = 0; k < 14; k++) {
+    for (let k = 0; k < 26; k++) {
       const t = rnd.frac();
       const x = a.x + (b.x - a.x) * t;
       const y = a.y + (b.y - a.y) * t + rnd.between(4, depth - 1);
       px(g, x, y, rnd.pick([...style.speckles]));
     }
+    // Shadow gradient: the slab darkens toward its base, like the blocks of Into the Breach.
+    const bands = 8;
+    for (let k = 0; k < bands; k++) {
+      const y0 = 3 + ((depth - 3) * k) / bands;
+      const y1 = 3 + ((depth - 3) * (k + 1)) / bands;
+      g.fillStyle(0x000000, 0.04 + 0.5 * ((k + 1) / bands) ** 1.6);
+      g.fillPoints(toPoints([down(a, y0), down(b, y0), down(b, y1), down(a, y1)]), true);
+    }
+    g.fillStyle(style.lip[i]!).fillPoints(toPoints([a, b, down(b, 3), down(a, 3)]), true);
+    // Light edge under the lip and dark seams between blocks.
+    g.lineStyle(1, 0xffffff, 0.12).lineBetween(a.x, a.y + 3.5, b.x, b.y + 3.5);
+    g.lineStyle(1, 0x000000, 0.35);
+    g.lineBetween(a.x, a.y, a.x, a.y + depth);
+    g.lineBetween(b.x, b.y, b.x, b.y + depth);
   });
 }
 
@@ -181,11 +194,32 @@ function drawBankShadow(g: Phaser.GameObjects.Graphics, state: GameState, pos: P
   }
 }
 
+/** Soft drop shadow under the whole board so it floats above the background. */
+function drawBoardShadow(g: Phaser.GameObjects.Graphics, state: GameState, origin: IsoOrigin) {
+  const top = gridToScreen(origin, { x: 0, y: 0 });
+  const right = gridToScreen(origin, { x: state.width - 1, y: 0 });
+  const bottom = gridToScreen(origin, { x: state.width - 1, y: state.height - 1 });
+  const left = gridToScreen(origin, { x: 0, y: state.height - 1 });
+  const outline = [
+    { x: top.x, y: top.y - TILE_H / 2 },
+    { x: right.x + TILE_W / 2, y: right.y },
+    { x: bottom.x, y: bottom.y + TILE_H / 2 },
+    { x: left.x - TILE_W / 2, y: left.y },
+  ];
+  const cx = (outline[1]!.x + outline[3]!.x) / 2;
+  const cy = (outline[0]!.y + outline[2]!.y) / 2;
+  for (const [grow, alpha] of [[1.06, 0.1], [1.03, 0.14], [1.0, 0.2]] as const) {
+    const pts = outline.map((p) => ({ x: cx + (p.x - cx) * grow, y: cy + (p.y - cy) * grow + SLAB + 10 }));
+    g.fillStyle(0x000000, alpha).fillPoints(toPoints(pts), true);
+  }
+}
+
 const BOARD_TEXTURE = 'board';
 
 /** Draws the static board and bakes it into a single image at depth 0. */
 export function drawBoard(scene: Phaser.Scene, state: GameState, origin: IsoOrigin, width: number, height: number): void {
   const g = scene.make.graphics({}, false);
+  drawBoardShadow(g, state, origin);
   const order: Position[] = [];
   for (let y = 0; y < state.height; y++) for (let x = 0; x < state.width; x++) order.push({ x, y });
   order.sort((a, b) => a.x + a.y - (b.x + b.y));

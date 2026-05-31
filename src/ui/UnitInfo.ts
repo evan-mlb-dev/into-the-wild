@@ -1,5 +1,5 @@
 import Phaser from 'phaser';
-import { movesOf, speciesOf, type Unit } from '../engine';
+import { ARCHETYPES, movesOf, speciesOf, type Unit } from '../engine';
 import { CATEGORY_LABEL, displayName, drawTypeBadge, hex, moveSummary, TYPE_COLORS } from './format';
 import { textStyle } from './text';
 
@@ -15,6 +15,7 @@ const SUB = textStyle(7, '#9aa5b8');
 export class UnitInfo extends Phaser.GameObjects.Container {
   private shownId: string | null = null;
   private shownHp = -1;
+  private shownNote: string | undefined;
 
   constructor(
     scene: Phaser.Scene,
@@ -25,8 +26,10 @@ export class UnitInfo extends Phaser.GameObjects.Container {
     scene.add.existing(this);
   }
 
-  show(unit: Unit | null): void {
-    if (unit?.id === this.shownId && unit?.hp === this.shownHp) return;
+  /** `note` adds a highlighted line under the name (e.g. for an announced spawn). */
+  show(unit: Unit | null, note?: string): void {
+    if (unit?.id === this.shownId && unit?.hp === this.shownHp && note === this.shownNote) return;
+    this.shownNote = note;
     this.shownId = unit?.id ?? null;
     this.shownHp = unit?.hp ?? -1;
     this.removeAll(true);
@@ -37,16 +40,29 @@ export class UnitInfo extends Phaser.GameObjects.Container {
     const bg = this.scene.add.graphics();
     this.add(bg);
     let y = 6;
-    this.add(this.scene.add.text(6, y, displayName(unit.species), NAME));
+    this.add(this.scene.add.text(6, y, `${unit.alpha ? 'Alpha ' : ''}${displayName(unit.species)}`, unit.alpha ? { ...NAME, color: '#ffc83d' } : NAME));
     this.add(
       this.scene.add
         .text(W - 6, y, `HP ${unit.hp}/${unit.maxHp}`, { ...SUB, color: unit.side === 'player' ? '#6fb7ff' : '#ff6a5c' })
         .setOrigin(1, 0),
     );
     y += 12;
+    if (note) {
+      const t = this.scene.add.text(6, y, note, { ...SUB, color: '#c79bff', wordWrap: { width: W - 12 } });
+      this.add(t);
+      y += t.height + 3;
+    }
     let x = 6;
     for (const t of def.types) x += drawTypeBadge(this.scene, this, x, y, t);
     y += 12;
+    const arch = ARCHETYPES[def.archetype];
+    const archText = this.scene.add.text(6, y, `${arch.name.toUpperCase()} · ${arch.role}`, { ...SUB, color: '#d6dbe6', wordWrap: { width: W - 12 } });
+    this.add(archText);
+    y += archText.height + 2;
+    if (unit.alpha) {
+      this.add(this.scene.add.text(6, y, 'ALPHA · +1 HP, +1 damage on every move', { ...SUB, color: '#ffc83d' }));
+      y += 10;
+    }
     if (def.armor) {
       this.add(this.scene.add.text(6, y, 'ARMOR · -1 dmg from physical moves', { ...SUB, color: '#c3c8d2' }));
       y += 10;

@@ -5,7 +5,7 @@ import type { Direction, GameState, Position, Terrain } from '../engine';
 export const TILE_W = 48;
 export const TILE_H = 34;
 /** Thickness of the ground slab drawn under each tile. */
-export const SLAB = 16;
+export const SLAB = 28;
 /** How far below the ground the water surface sits, in px. */
 export const WATER_DIP = 8;
 

@@ -10,6 +10,24 @@ export function dealDamage(state: GameState, unitId: string, amount: number): Ga
   return updateUnit(state, unitId, { hp: Math.max(0, unit.hp - amount) });
 }
 
+/**
+ * Damages a building: it loses up to `amount` HP and the region loses that much trust.
+ * Returns the HP actually removed.
+ */
+export function damageStructure(state: GameState, structureId: string, amount: number): { state: GameState; lost: number } {
+  const target = state.structures?.find((s) => s.id === structureId);
+  if (!target) throw new Error(`Unknown structure: ${structureId}`);
+  const lost = Math.min(target.hp, Math.max(0, amount));
+  return {
+    lost,
+    state: {
+      ...state,
+      structures: state.structures!.map((s) => (s.id === structureId ? { ...s, hp: s.hp - lost } : s)),
+      ...(state.trust !== undefined ? { trust: Math.max(0, state.trust - lost) } : {}),
+    },
+  };
+}
+
 export function isKO(state: GameState, unitId: string): boolean {
   return getUnit(state, unitId).hp <= 0;
 }

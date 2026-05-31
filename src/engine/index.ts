@@ -9,5 +9,8 @@ export * from './attack';
 export * from './turn';
 export * from './types-chart';
 export * from './species';
+export * from './archetypes';
 export * from './xp';
 export * from './ai';
+export * from './spawns';
+export * from './mapgen';

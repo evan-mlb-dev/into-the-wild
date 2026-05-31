@@ -14,6 +14,8 @@ export interface EnemyPlan {
 }
 
 const SCORE = {
+  /** Wild Pokémon go for the village first, as Vek go for buildings. */
+  structureHp: 25,
   opponentHp: 10,
   opponentKo: 15,
   ownHp: -12,
@@ -29,9 +31,15 @@ function nearestOpponentDistance(state: GameState, side: Side, from: Position): 
   return ds.length ? Math.min(...ds) : 0;
 }
 
-/** How good an outcome is for `side`: damage and KOs dealt to opponents minus friendly fire. */
+/** How good an outcome is for `side`: damage to opponents (and buildings, for the wild side) minus friendly fire. */
 function evaluate(before: GameState, after: GameState, side: Side): number {
   let score = 0;
+  if (side === 'wild') {
+    for (const b of before.structures ?? []) {
+      const now = after.structures?.find((x) => x.id === b.id)?.hp ?? b.hp;
+      score += (b.hp - now) * SCORE.structureHp;
+    }
+  }
   for (const u of before.units) {
     if (u.hp <= 0) continue;
     const hp = getUnit(after, u.id).hp;
@@ -55,7 +63,8 @@ export function planTurn(state: GameState, side: Side): { state: GameState; plan
 
   for (const unit of state.units.filter((u) => u.side === side && u.hp > 0)) {
     const current = getUnit(s, unit.id);
-    const destinations = [current.pos, ...reachableTiles(s, unit.id)];
+    // Never stand on an announced spawn tile: it would block (and hurt) the reinforcement.
+    const destinations = [current.pos, ...reachableTiles(s, unit.id).filter((p) => !s.spawns?.some((sp) => samePos(sp.pos, p)))];
     let best: { dest: Position; intent: Intent | null; score: number } | null = null;
 
     for (const dest of destinations) {

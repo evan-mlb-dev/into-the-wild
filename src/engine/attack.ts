@@ -1,5 +1,5 @@
-import { computeDamage, dealDamage, type DamageSource, type Effectiveness } from './damage';
-import { DIRECTIONS, getUnit, inBounds, isSolid, samePos, step, unitAt, updateUnit } from './grid';
+import { computeDamage, damageStructure, dealDamage, type DamageSource, type Effectiveness } from './damage';
+import { DIRECTIONS, getUnit, inBounds, isSolid, samePos, step, structureAt, unitAt, updateUnit } from './grid';
 import { MOVES, type MoveDef, type MoveId } from './moves';
 import { push } from './push';
 import { xpFromEvents } from './xp';
@@ -29,7 +29,11 @@ export type BattleEvent =
       readonly dir: Direction;
       readonly hp: number;
       readonly other?: { readonly unitId: string; readonly hp: number };
-    };
+      /** Building the unit was pushed into; it took the bump damage too. */
+      readonly structure?: { readonly structureId: string; readonly hp: number };
+    }
+  /** A building took a direct hit (typeless: base damage). */
+  | { readonly kind: 'structure'; readonly structureId: string; readonly amount: number; readonly hp: number };
 
 export const OPPOSITE: Record<Direction, Direction> = { up: 'down', down: 'up', left: 'right', right: 'left' };
 
@@ -87,7 +91,9 @@ function hitEffects(move: MoveDef, at: Position, pushDir: Direction | null): Eff
 /** Effects of using a move on a target tile. Assumes the target is valid. */
 export function resolveMove(state: GameState, unitId: string, moveId: MoveId, target: Position): Effect[] {
   const unit = getUnit(state, unitId);
-  const move = MOVES[moveId];
+  const base = MOVES[moveId];
+  // Alpha variants hit 1 harder with every damaging move.
+  const move = unit.alpha && base.damage > 0 ? { ...base, damage: base.damage + 1 } : base;
   const dir = lineDirection(unit.pos, target);
   if (!dir) return [];
 
@@ -125,7 +131,15 @@ export function applyEffects(state: GameState, effects: readonly Effect[]): { st
   let s = state;
   for (const e of effects) {
     const target = unitAt(s, e.at);
-    if (!target) continue;
+    if (!target) {
+      const building = e.kind === 'damage' ? structureAt(s, e.at) : undefined;
+      if (e.kind === 'damage' && building && building.hp > 0) {
+        const hit = damageStructure(s, building.id, e.amount);
+        s = hit.state;
+        events.push({ kind: 'structure', structureId: building.id, amount: hit.lost, hp: building.hp - hit.lost });
+      }
+      continue;
+    }
     if (e.kind === 'damage') {
       const calc = e.source
         ? computeDamage(e.amount, e.source, target.species)
@@ -147,6 +161,8 @@ export function applyEffects(state: GameState, effects: readonly Effect[]): { st
       events.push({ kind: 'push', unitId: target.id, from: target.pos, to: getUnit(s, target.id).pos, dir: e.dir });
     } else {
       const other = result.outcome.kind === 'blocked-by-unit' ? result.outcome.otherId : undefined;
+      const building = result.outcome.kind === 'blocked-by-structure' ? result.outcome.structureId : undefined;
+      const buildingHp = building ? s.structures!.find((x) => x.id === building)!.hp : 0;
       events.push({
         kind: 'bump',
         unitId: target.id,
@@ -154,6 +170,7 @@ export function applyEffects(state: GameState, effects: readonly Effect[]): { st
         dir: e.dir,
         hp: getUnit(s, target.id).hp,
         ...(other ? { other: { unitId: other, hp: getUnit(s, other).hp } } : {}),
+        ...(building ? { structure: { structureId: building, hp: buildingHp } } : {}),
       });
     }
   }
