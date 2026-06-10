@@ -14,3 +14,8 @@ export * from './xp';
 export * from './ai';
 export * from './spawns';
 export * from './mapgen';
+export * from './pc';
+export * from './matchup';
+export * from './run';
+export * from './encounters';
+export * from './regions';

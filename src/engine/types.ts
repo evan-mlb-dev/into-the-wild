@@ -1,3 +1,4 @@
+import type { RegionId } from './regions';
 /** Core data model of the rules engine. Everything here is plain, immutable data. */
 
 export interface Position {
@@ -44,6 +45,8 @@ export interface GameState {
   readonly intents?: readonly Intent[];
   /** Buildings to protect. They block movement and stay as rubble once destroyed. */
   readonly structures?: readonly Structure[];
+  /** Region the mission takes place in (names its trust: "Kanto Trust"). */
+  readonly region?: RegionId;
   /** Region trust: every point of damage to a building costs 1. At 0, the run is lost. */
   readonly trust?: number;
   readonly maxTrust?: number;
@@ -59,6 +62,8 @@ export interface GameState {
   readonly spawnZone?: readonly Position[];
   /** Counter for ids of spawned units. */
   readonly nextSpawnId?: number;
+  /** Boss fight: the mission is won by knocking out this unit. */
+  readonly bossId?: string;
 }
 
 export interface Spawn {

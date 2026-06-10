@@ -1,6 +1,8 @@
 import { DIRECTIONS, isSolid, samePos, step } from './grid';
 import { ALPHA_THREAT, ARCHETYPES } from './archetypes';
-import { speciesOf, WILD_SPECIES } from './species';
+import { DEFAULT_SQUAD, memberMaxHp, type BoxEntry } from './pc';
+import { regionOf, type RegionId } from './regions';
+import { speciesOf } from './species';
 import type { GameState, Position, Reinforcement, Structure, Terrain, Tile, Unit } from './types';
 
 /**
@@ -15,7 +17,6 @@ import type { GameState, Position, Reinforcement, Structure, Terrain, Tile, Unit
 
 const SIZE = 8;
 const MAX_TURNS = 5;
-const SQUAD = ['machop', 'squirtle', 'bulbasaur'] as const;
 /** Threat present at the start, and threat arriving as reinforcements over the mission. */
 const START_THREAT = { min: 5, max: 7 };
 const REINFORCEMENT_THREAT = { min: 10, max: 13 };
@@ -26,7 +27,6 @@ const ALPHA_FROM_TURN = 2;
 const ALPHA_CHANCE = 0.5;
 const threatOf = (species: string) => speciesOf(species).threat;
 const rangeOf = (species: string) => ARCHETYPES[speciesOf(species).archetype].range;
-const MIN_THREAT = Math.min(...WILD_SPECIES.map(threatOf));
 /** Total building HP: close to the trust pool, so losing most of the village loses the run. */
 const BUILDING_HP = { min: 5, max: 7 };
 
@@ -138,13 +138,14 @@ function connected(state: GameState): boolean {
  * Picks wild species within a threat budget. The first picks guarantee a close-range and a
  * ranged archetype; artillery stays capped across the mission (`artilleryUsed` so far).
  */
-function pickWild(rng: Rng, budget: number, artilleryUsed: number): string[] {
+function pickWild(rng: Rng, budget: number, artilleryUsed: number, roster: readonly string[]): string[] {
+  const MIN_THREAT = Math.min(...roster.map(threatOf));
   const species: string[] = [];
   let left = budget;
   let artillery = artilleryUsed;
   while (left >= MIN_THREAT) {
     const has = (range: 'melee' | 'ranged') => species.some((s) => rangeOf(s) === range);
-    const affordable = WILD_SPECIES.filter(
+    const affordable = roster.filter(
       (s) => threatOf(s) <= left && (speciesOf(s).archetype !== 'artillery' || artillery < MAX_ARTILLERY),
     );
     const needed = !has('melee') ? 'melee' : !has('ranged') ? 'ranged' : null;
@@ -159,27 +160,74 @@ function pickWild(rng: Rng, budget: number, artilleryUsed: number): string[] {
   return species;
 }
 
-function attempt(seed: number, tries: number): GameState | null {
+/** How a mission is generated: route difficulty, elite fights, bosses. */
+export interface MissionOptions {
+  /** 0 for the first battle of a run, growing along the route. Scales the threat budgets and alphas. */
+  readonly difficulty?: number;
+  /** Elite fight: stronger waves and guaranteed alphas, for better rewards. */
+  readonly elite?: boolean;
+  /** Boss fight: this species leads the wild Pokémon; the mission is won by knocking it out. */
+  readonly boss?: string;
+  /** Region of the mission: its wild Pokémon, and the name of its trust. */
+  readonly region?: RegionId;
+  /** Region trust carried over from the run. */
+  readonly trust?: number;
+  readonly maxTrust?: number;
+}
+
+/** Turns over which a boss fight's reinforcements are spread. */
+const BOSS_SCHEDULE_TURNS = 7;
+
+function budgets(o: MissionOptions) {
+  const d = Math.max(0, o.difficulty ?? 0);
+  const elite = o.elite ? 1 : 0;
+  const start = { min: START_THREAT.min + Math.floor(d / 2) + 2 * elite, max: START_THREAT.max + Math.floor(d / 2) + 2 * elite };
+  const reinforcements = { min: REINFORCEMENT_THREAT.min + d + 3 * elite, max: REINFORCEMENT_THREAT.max + d + 3 * elite };
+  if (o.boss) {
+    // The boss itself is the main threat: fewer escorts.
+    start.min = Math.floor(start.min / 2);
+    start.max = Math.floor(start.max / 2);
+  }
+  const alphaChance = o.elite ? 1 : Math.min(0.9, ALPHA_CHANCE + 0.05 * d);
+  const maxAlphas = o.elite || o.boss ? 2 : 1;
+  return { start, reinforcements, alphaChance, maxAlphas, alphaFrom: o.elite ? 1 : ALPHA_FROM_TURN };
+}
+
+function attempt(seed: number, tries: number, squad: readonly BoxEntry[], options: MissionOptions): GameState | null {
   const rng = createRng(seed * 7919 + tries);
   const terrain = terrainLayout(rng);
   const structures = placeVillage(rng, terrain);
   const tiles: Tile[] = terrain.map((t) => ({ terrain: t }));
   const blocked = (p: Position) =>
     terrain[idx(p)] === 'water' || structures.some((s) => samePos(s.pos, p));
+  const b = budgets(options);
+  const scheduleTurns = options.boss ? BOSS_SCHEDULE_TURNS : MAX_TURNS;
 
   // Squad starts around the village, out of the spawn zone.
   const units: Unit[] = [];
   const taken = (p: Position) => blocked(p) || units.some((u) => samePos(u.pos, p));
   const squadTiles = rng.shuffle(all().filter((p) => p.y >= 3 && p.y <= 6 && p.x >= 1 && p.x <= 6));
-  for (const species of SQUAD) {
-    const pos = squadTiles.find((p) => !taken(p));
-    if (!pos) return null;
-    const def = speciesOf(species);
-    units.push({ id: `p${units.length + 1}`, species, side: 'player', pos, hp: def.hp, maxHp: def.hp, movement: def.movement, xp: 0 });
+  // The squad does not consume randomness: the same seed gives the same map whatever the team.
+  for (const tile of squadTiles.filter((p) => !taken(p)).slice(0, squad.length)) {
+    const member = squad[units.length]!;
+    const hp = memberMaxHp(member);
+    const def = speciesOf(member.species);
+    units.push({ id: `p${units.length + 1}`, species: member.species, side: 'player', pos: tile, hp, maxHp: hp, movement: def.movement, xp: member.xp });
+  }
+  if (units.length < squad.length) return null;
+
+  // Boss in the middle of the north edge.
+  if (options.boss) {
+    const spot = [3, 4, 2, 5, 1, 6].map((x) => ({ x, y: 0 })).find((p) => !taken(p));
+    if (!spot) return null;
+    const def = speciesOf(options.boss);
+    units.push({ id: 'boss', species: options.boss, side: 'wild', pos: spot, hp: def.hp, maxHp: def.hp, movement: def.movement });
   }
 
   // Opening wild Pokémon in the spawn zone, not right next to the squad.
-  const startWild = pickWild(rng, rng.int(START_THREAT.min, START_THREAT.max), 0);
+  const roster = regionOf(options.region).wild;
+  const minThreat = Math.min(...roster.map(threatOf));
+  const startWild = b.start.max >= minThreat ? pickWild(rng, rng.int(b.start.min, b.start.max), 0, roster) : [];
   const wildTiles = rng.shuffle(SPAWN_ZONE.filter((p) => !taken(p)));
   startWild.forEach((species, i) => {
     const pos = wildTiles.find((p) => !taken(p) && units.every((u) => u.side === 'wild' || manhattan(u.pos, p) > 2));
@@ -190,26 +238,26 @@ function attempt(seed: number, tries: number): GameState | null {
   if (!units.some((u) => u.side === 'wild')) return null;
 
   // Reinforcements spread over the turns (at most 2 announced per turn); each emerges before the end.
-  // A late alpha may take part of the budget.
-  let reinforcementBudget = rng.int(REINFORCEMENT_THREAT.min, REINFORCEMENT_THREAT.max);
-  const withAlpha = rng.chance(ALPHA_CHANCE);
-  if (withAlpha) reinforcementBudget -= ALPHA_THREAT;
+  // Alphas may take part of the budget, and only show up from a given turn.
+  let reinforcementBudget = rng.int(b.reinforcements.min, b.reinforcements.max);
+  let alphas = 0;
+  while (alphas < b.maxAlphas && rng.chance(b.alphaChance)) {
+    alphas++;
+    reinforcementBudget -= ALPHA_THREAT;
+  }
   const artilleryAtStart = startWild.filter((s) => speciesOf(s).archetype === 'artillery').length;
   const perTurn = new Map<number, number>();
-  const reinforcements: Reinforcement[] = pickWild(rng, reinforcementBudget, artilleryAtStart)
+  const reinforcements: Reinforcement[] = pickWild(rng, reinforcementBudget, artilleryAtStart, roster)
     .map((species) => {
-      let turn = rng.int(0, MAX_TURNS - 2);
-      for (let i = 0; (perTurn.get(turn) ?? 0) >= 2 && i < MAX_TURNS; i++) turn = (turn + 1) % (MAX_TURNS - 1);
+      let turn = rng.int(0, scheduleTurns - 2);
+      for (let i = 0; (perTurn.get(turn) ?? 0) >= 2 && i < scheduleTurns; i++) turn = (turn + 1) % (scheduleTurns - 1);
       perTurn.set(turn, (perTurn.get(turn) ?? 0) + 1);
-      const delay = Math.min(rng.int(1, 2), MAX_TURNS - 1 - turn);
+      const delay = Math.min(rng.int(1, 2), scheduleTurns - 1 - turn);
       return { turn, species, delay: Math.max(1, delay) };
     })
-    .sort((a, b) => a.turn - b.turn);
-  if (withAlpha) {
-    const late = reinforcements.filter((r) => r.turn >= ALPHA_FROM_TURN);
-    const chosen = late.length ? rng.pick(late) : undefined;
-    if (chosen) reinforcements[reinforcements.indexOf(chosen)] = { ...chosen, alpha: true };
-  }
+    .sort((a, c) => a.turn - c.turn);
+  const late = rng.shuffle(reinforcements.filter((r) => r.turn >= b.alphaFrom)).slice(0, alphas);
+  for (const chosen of late) reinforcements[reinforcements.indexOf(chosen)] = { ...chosen, alpha: true };
 
   const state: GameState = {
     width: SIZE,
@@ -217,10 +265,12 @@ function attempt(seed: number, tries: number): GameState | null {
     tiles,
     units,
     structures,
-    trust: 5,
-    maxTrust: 7,
+    region: options.region ?? 'kanto',
+    trust: options.trust ?? 5,
+    maxTrust: options.maxTrust ?? 7,
     turn: 0,
-    maxTurns: MAX_TURNS,
+    // Boss fights have no turn limit: they end when the boss is knocked out.
+    ...(options.boss ? { bossId: 'boss' } : { maxTurns: MAX_TURNS }),
     spawnZone: SPAWN_ZONE,
     reinforcements,
   };
@@ -228,9 +278,9 @@ function attempt(seed: number, tries: number): GameState | null {
 }
 
 /** A random but reproducible mission for `seed`. */
-export function generateMission(seed: number): GameState {
+export function generateMission(seed: number, squad: readonly BoxEntry[] = DEFAULT_SQUAD, options: MissionOptions = {}): GameState {
   for (let tries = 0; tries < 50; tries++) {
-    const state = attempt(seed, tries);
+    const state = attempt(seed, tries, squad, options);
     if (state) return state;
   }
   throw new Error(`Could not generate a valid mission for seed ${seed}`);
@@ -248,4 +298,5 @@ export const _internals = {
   MAX_TURNS,
   MAX_ARTILLERY,
   ALPHA_FROM_TURN,
+  budgets,
 };

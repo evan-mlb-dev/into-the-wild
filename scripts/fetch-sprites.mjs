@@ -27,6 +27,14 @@ const SPECIES = {
   machop: '0066',
   pikachu: '0025',
   exeggcute: '0102',
+  growlithe: '0058',
+  poliwag: '0060',
+  cubone: '0104',
+  psyduck: '0054',
+  eevee: '0133',
+  golem: '0076',
+  gyarados: '0130',
+  mewtwo: '0150',
 };
 
 const WANTED_ANIMS = ['Idle', 'Walk', 'Attack', 'Hurt', 'Faint'];

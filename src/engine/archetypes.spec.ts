@@ -4,11 +4,11 @@ import { getUnit, parseMap } from './grid';
 import { useMove } from './attack';
 import { movesOf, SPECIES_MOVES } from './moves';
 import { advanceSpawns } from './spawns';
-import { SPECIES, speciesOf } from './species';
+import { PLAYABLE_SPECIES, RECRUITABLE_SPECIES, SPECIES, speciesOf, WILD_SPECIES } from './species';
 import type { GameState, Unit } from './types';
 
 describe('every species follows its archetype budget', () => {
-  it.each(Object.keys(SPECIES))('%s', (id) => {
+  it.each(Object.keys(SPECIES).filter((id) => !SPECIES[id]!.tier))('%s', (id) => {
     const def = speciesOf(id);
     const a = ARCHETYPES[def.archetype];
     expect(Math.abs(def.hp - a.hp)).toBeLessThanOrEqual(1);
@@ -28,8 +28,8 @@ describe('every species follows its archetype budget', () => {
     expect(new Set(SQUAD.map((s) => speciesOf(s).archetype)).size).toBe(3);
   });
 
-  it('each squad member stays in its lane: every move uses its own archetype patterns', () => {
-    for (const s of SQUAD) {
+  it('every playable Pokémon stays in its lane: all its moves use its archetype patterns', () => {
+    for (const s of PLAYABLE_SPECIES) {
       const allowed = ARCHETYPES[speciesOf(s).archetype].signature;
       for (const m of movesOf(s)) expect(allowed).toContain(m.pattern);
     }
@@ -38,6 +38,34 @@ describe('every species follows its archetype budget', () => {
   it('threat grows with HP and defenses', () => {
     expect(speciesOf('rattata').threat).toBe(ARCHETYPES.brawler.threat - 1);
     expect(speciesOf('geodude').threat).toBe(ARCHETYPES.artillery.threat + 1 + 1);
+  });
+});
+
+describe('rosters', () => {
+  it('playable and wild Pokémon never overlap', () => {
+    for (const s of PLAYABLE_SPECIES) expect(WILD_SPECIES as readonly string[]).not.toContain(s);
+    expect(RECRUITABLE_SPECIES.every((s) => (PLAYABLE_SPECIES as readonly string[]).includes(s))).toBe(true);
+  });
+
+  it('bosses and legendaries are never playable', () => {
+    for (const s of PLAYABLE_SPECIES) expect(speciesOf(s).tier).toBeUndefined();
+  });
+});
+
+describe('bosses and legendaries', () => {
+  const tiered = Object.keys(SPECIES).filter((id) => SPECIES[id]!.tier);
+
+  it.each(tiered)('%s is much tougher than its archetype and hits harder', (id) => {
+    const def = speciesOf(id);
+    expect(def.hp).toBeGreaterThanOrEqual(ARCHETYPES[def.archetype].hp * 2 + 1);
+    expect(movesOf(id)).toHaveLength(3);
+    expect(Math.max(...movesOf(id).map((m) => m.damage))).toBe(3);
+  });
+
+  it('the legendary outclasses the bosses', () => {
+    const boss = Math.max(...tiered.filter((id) => SPECIES[id]!.tier === 'boss').map((id) => SPECIES[id]!.hp));
+    const legendary = tiered.filter((id) => SPECIES[id]!.tier === 'legendary').map((id) => SPECIES[id]!.hp);
+    for (const hp of legendary) expect(hp).toBeGreaterThan(boss);
   });
 });
 

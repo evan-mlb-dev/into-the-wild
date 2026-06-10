@@ -20,10 +20,19 @@ export class TurnBox extends Phaser.GameObjects.Container {
     this.add([g, this.before, this.countText, this.after]);
   }
 
+  /** Shows a goal instead of a turn count (boss fights), e.g. "Defeat Golem". */
+  setGoal(goal: string): void {
+    this.setVisible(true);
+    this.before.setText(goal).setX((this.bw - this.before.width) / 2);
+    this.countText.setText('');
+    this.after.setText('');
+  }
+
   /** Turns left including the current one; null hides the box (no turn limit). */
   setTurns(left: number | null): void {
     this.setVisible(left !== null);
     if (left === null) return;
+    this.before.setText('Victory in');
     this.countText.setText(`${Math.max(1, left)}`).setColor(left <= 1 ? '#ffe066' : '#ffffff');
     this.after.setText(left <= 1 ? 'turn' : 'turns');
     const gap = 5;

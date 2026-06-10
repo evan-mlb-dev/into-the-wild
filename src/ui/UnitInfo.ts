@@ -56,7 +56,7 @@ export class UnitInfo extends Phaser.GameObjects.Container {
     for (const t of def.types) x += drawTypeBadge(this.scene, this, x, y, t);
     y += 12;
     const arch = ARCHETYPES[def.archetype];
-    const archText = this.scene.add.text(6, y, `${arch.name.toUpperCase()} · ${arch.role}`, { ...SUB, color: '#d6dbe6', wordWrap: { width: W - 12 } });
+    const archText = this.scene.add.text(6, y, arch.name.toUpperCase(), { ...SUB, color: '#c79bff', fontStyle: 'bold' });
     this.add(archText);
     y += archText.height + 2;
     if (unit.alpha) {

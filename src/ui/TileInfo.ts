@@ -1,5 +1,5 @@
 import Phaser from 'phaser';
-import { spawnAt, speciesOf, structureAt, tileAt, type GameState, type Position, type Terrain } from '../engine';
+import { spawnAt, speciesOf, structureAt, tileAt, trustLabel, type GameState, type Position, type Terrain } from '../engine';
 import { textStyle } from './text';
 
 /**
@@ -37,7 +37,7 @@ export function describeTile(state: GameState, pos: Position): TileText | null {
     }
     return {
       title: `${name} (${building.hp}/${building.maxHp} HP)`,
-      effect: 'Protect it! Each damage costs 1 Region Trust. Pushing a Pokémon into it hurts both.',
+      effect: `Protect it! Each damage costs 1 ${trustLabel(state.region)}. Pushing a Pokémon into it hurts both.`,
       top: 0xd0503f,
       side: 0xcdbb94,
     };

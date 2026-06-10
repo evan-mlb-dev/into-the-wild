@@ -2,7 +2,7 @@ import Phaser from 'phaser';
 import { textStyle } from './text';
 
 /**
- * Region trust gauge (Into the Breach's grid power): one segment per point.
+ * Region trust gauge ("Kanto Trust") (Into the Breach's grid power): one segment per point.
  * Damaged buildings drain it; at 0 the run is lost. Planned losses blink.
  */
 
@@ -22,7 +22,16 @@ export class TrustMeter extends Phaser.GameObjects.Container {
   private readonly segX: number;
 
   /** `width` sets the framed panel's width (content is left-aligned inside). */
-  constructor(scene: Phaser.Scene, x: number, y: number, value: number, private readonly maxValue: number, width = 152) {
+  constructor(
+    scene: Phaser.Scene,
+    x: number,
+    y: number,
+    value: number,
+    private readonly maxValue: number,
+    width = 152,
+    /** e.g. "Kanto Trust". */
+    label = 'Trust',
+  ) {
     super(scene, x, y);
     scene.add.existing(this);
     this.value = value;
@@ -31,14 +40,14 @@ export class TrustMeter extends Phaser.GameObjects.Container {
     frame.fillStyle(0x0b0d12).fillRect(-1, -1, width + 2, PANEL_H + 2);
     frame.fillStyle(0x46546e).fillRect(0, 0, width, PANEL_H);
     frame.fillStyle(0x141a26).fillRect(1, 1, width - 2, PANEL_H - 2);
-    const label = scene.add.text(PAD_X, PANEL_H / 2, 'REGION TRUST', textStyle(7, '#c8cdd8', { fontStyle: 'bold' })).setOrigin(0, 0.5);
-    this.segX = PAD_X + label.width + 7;
+    const title = scene.add.text(PAD_X, PANEL_H / 2, label.toUpperCase(), textStyle(7, '#c8cdd8', { fontStyle: 'bold' })).setOrigin(0, 0.5);
+    this.segX = PAD_X + title.width + 7;
     this.g = scene.add.graphics();
     this.g.setY((PANEL_H - SEG_H) / 2);
     this.countText = scene.add
       .text(this.segX + maxValue * (SEG_W + GAP) + 3, PANEL_H / 2, '', textStyle(8, '#ffd25a', { fontStyle: 'bold' }))
       .setOrigin(0, 0.5);
-    this.add([frame, label, this.g, this.countText]);
+    this.add([frame, title, this.g, this.countText]);
     scene.time.addEvent({
       delay: 220,
       loop: true,

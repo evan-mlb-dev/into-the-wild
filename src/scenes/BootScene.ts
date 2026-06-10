@@ -1,5 +1,6 @@
 import Phaser from 'phaser';
 import { SPECIES } from '../engine';
+import { newRun } from './runStore';
 import { createAnims, loadManifests, loadSheets } from '../render/pmdSprites';
 
 /** Loads PMD manifests, then their sprite sheets, then builds the animations. */
@@ -19,7 +20,10 @@ export class BootScene extends Phaser.Scene {
     loadSheets(this, this.species);
     this.load.once(Phaser.Loader.Events.COMPLETE, () => {
       createAnims(this, this.species);
-      this.scene.start('battle');
+      // A new run starts on the route map; the debug menu (F2) runs on top of everything.
+      newRun(this);
+      this.scene.start('map');
+      this.scene.launch('debug');
     });
     this.load.start();
   }

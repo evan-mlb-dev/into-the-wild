@@ -1,15 +1,18 @@
 import { parseMap } from './grid';
+import { DEFAULT_SQUAD, memberMaxHp, type BoxEntry } from './pc';
 import { speciesOf } from './species';
 import type { GameState, Unit } from './types';
 
 /** A unit with its species' HP and movement. */
 const unit = (u: Omit<Unit, 'hp' | 'maxHp' | 'movement'>): Unit => {
   const def = speciesOf(u.species);
-  return { ...u, hp: def.hp, maxHp: def.hp, movement: def.movement };
+  const hp = u.side === 'player' ? memberMaxHp({ species: u.species, xp: u.xp ?? 0 }) : def.hp;
+  return { ...u, hp, maxHp: hp, movement: def.movement };
 };
 
-/** Placeholder mission used by the prototype scene. */
-export function createDemoState(): GameState {
+/** Handmade demo mission, played with the given squad (first three entries). */
+export function createDemoState(squad: readonly BoxEntry[] = DEFAULT_SQUAD): GameState {
+  const slots = [{ x: 2, y: 4 }, { x: 3, y: 5 }, { x: 4, y: 4 }];
   const state = parseMap(
     [
       '..""....',
@@ -22,9 +25,7 @@ export function createDemoState(): GameState {
       '...H....',
     ],
     [
-      unit({ id: 'p1', species: 'machop', side: 'player', pos: { x: 2, y: 4 }, xp: 6 }),
-      unit({ id: 'p2', species: 'squirtle', side: 'player', pos: { x: 3, y: 5 }, xp: 3 }),
-      unit({ id: 'p3', species: 'bulbasaur', side: 'player', pos: { x: 4, y: 4 }, xp: 8 }),
+      ...squad.slice(0, slots.length).map((m, i) => unit({ id: `p${i + 1}`, species: m.species, side: 'player', pos: slots[i]!, xp: m.xp })),
       unit({ id: 'w1', species: 'geodude', side: 'wild', pos: { x: 6, y: 1 } }),
       unit({ id: 'w2', species: 'spearow', side: 'wild', pos: { x: 1, y: 0 } }),
     ],
@@ -37,6 +38,7 @@ export function createDemoState(): GameState {
   ];
   return {
     ...state,
+    region: 'kanto',
     trust: 5,
     maxTrust: 7,
     turn: 0,

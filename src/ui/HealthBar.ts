@@ -36,6 +36,8 @@ export class HealthBar extends Phaser.GameObjects.Graphics {
     maxHp: number,
     /** Armor (-1 physical) and barrier (-1 special) icons drawn right of the bar. */
     private readonly defenses: { armor?: boolean; barrier?: boolean } = {},
+    /** Owner on the board: your Pokémon get a Poké Ball and a blue frame, wild ones a red frame. */
+    private readonly side?: 'player' | 'wild',
   ) {
     super(scene);
     this.hp = hp;
@@ -114,7 +116,8 @@ export class HealthBar extends Phaser.GameObjects.Graphics {
 
     this.clear();
     this.fillStyle(OUTLINE).fillRect(x0, y0, w, h);
-    this.fillStyle(FRAME).fillRect(x0 + 1, y0 + 1, w - 2, h - 2);
+    this.fillStyle(this.side === 'player' ? 0x9fd0ff : this.side === 'wild' ? 0xff9a8a : FRAME).fillRect(x0 + 1, y0 + 1, w - 2, h - 2);
+    if (this.side === 'player') this.drawPokeBall(x0 - 9, y0 + 1);
     this.fillStyle(INNER).fillRect(x0 + 2, y0 + 2, w - 4, h - 4);
 
     for (let i = 0; i < this.maxHp; i++) {
@@ -139,6 +142,18 @@ export class HealthBar extends Phaser.GameObjects.Graphics {
     let ix = x0 + w + 1;
     if (this.defenses.armor) ix = this.drawShield(ix, y0, 0xb7bcc6, 0x6c7280);
     if (this.defenses.barrier) this.drawShield(ix, y0, 0xb9a3ff, 0x6a52c9);
+  }
+
+  /** 8x8 pixel Poké Ball marking the player's own Pokémon. */
+  private drawPokeBall(x: number, y: number): void {
+    const rows = ['00111100', '01222210', '12222221', '11133111', '13344331', '13333331', '01333310', '00111100'];
+    const colors = [0, OUTLINE, 0xe8463a, 0xffffff, 0x3a3f4a];
+    rows.forEach((row, ry) =>
+      [...row].forEach((ch, rx) => {
+        const c = colors[Number(ch)];
+        if (c) this.fillStyle(c).fillRect(x + rx, y + ry, 1, 1);
+      }),
+    );
   }
 
   /** 7x9 pixel shield icon with outline; returns the x after it. */

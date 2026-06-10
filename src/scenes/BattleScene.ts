@@ -3,6 +3,7 @@ import {
   advanceSpawns,
   announceSpawns,
   missionOutcome,
+  trustLabel,
   nextTurn,
   spawnAt,
   speciesOf as speciesInfo,
@@ -12,8 +13,10 @@ import {
   planTurn,
   resolveIntent,
   canAct,
-  createDemoState,
-  generateMission,
+  applyBattle,
+  type RunNode,
+  DEFAULT_SQUAD,
+  type BoxEntry,
   dealDamage,
   findPath,
   getUnit,
@@ -69,6 +72,9 @@ import { TileInfo } from '../ui/TileInfo';
 import { TrustMeter } from '../ui/TrustMeter';
 import { TurnBox } from '../ui/TurnBox';
 import { UnitInfo } from '../ui/UnitInfo';
+import type { ChoiceSetup } from './ChoiceScene';
+import { getRun, setRun } from './runStore';
+import { missionFor, type BattleSetup } from './TeamSelectScene';
 
 export const GAME_WIDTH = 640;
 export const GAME_HEIGHT = 360;
@@ -109,6 +115,8 @@ export class BattleScene extends Phaser.Scene {
   private busy = false;
   private overlay!: Phaser.GameObjects.Graphics;
   private arrows!: Phaser.GameObjects.Graphics;
+  /** Flat arrows lying on the tiles (pushes, straight shots), under the units. */
+  private groundArrows!: Phaser.GameObjects.Graphics;
   private squad!: SquadPanel;
   private movesPanel!: MovesPanel;
   private unitInfo!: UnitInfo;
@@ -133,6 +141,9 @@ export class BattleScene extends Phaser.Scene {
   private lastMove: { unitId: string; from: Position; before: GameState } | null = null;
   /** Seed of the current random battle, or null for the handmade demo mission. */
   private seed: number | null = null;
+  private team: readonly BoxEntry[] = DEFAULT_SQUAD;
+  /** Run node this battle belongs to (absent for quick battles). */
+  private node: RunNode | undefined;
   /** Set once the battle is won or lost. */
   private over = false;
 
@@ -140,9 +151,11 @@ export class BattleScene extends Phaser.Scene {
     super('battle');
   }
 
-  create(data?: { seed?: number }): void {
+  create(data?: Partial<BattleSetup>): void {
     this.seed = data?.seed ?? null;
-    this.state = this.seed === null ? createDemoState() : generateMission(this.seed);
+    this.team = data?.squad ?? DEFAULT_SQUAD;
+    this.node = data?.node;
+    this.state = missionFor(this, data ?? {}, this.team);
     // Scene restarts reuse this instance: reset per-battle fields.
     this.views.clear();
     this.structureViews.clear();
@@ -161,12 +174,13 @@ export class BattleScene extends Phaser.Scene {
     for (const b of this.state.structures ?? []) this.spawnStructure(b);
     this.overlay = this.add.graphics().setDepth(1);
     this.arrows = this.add.graphics().setDepth(UI_DEPTH - 5);
+    this.groundArrows = this.add.graphics().setDepth(3);
     this.intentsG = this.add.graphics().setDepth(2);
     this.aimG = this.add.graphics().setDepth(UI_DEPTH - 6);
     for (const u of this.state.units) this.spawnUnit(u);
 
     // Top-left, as in Into the Breach: trust gauge, End Turn + Undo Move, then the squad.
-    this.trust = new TrustMeter(this, 8, 4, this.state.trust ?? 0, this.state.maxTrust ?? 0, 152).setDepth(UI_DEPTH + 10);
+    this.trust = new TrustMeter(this, 8, 4, this.state.trust ?? 0, this.state.maxTrust ?? 0, 152, trustLabel(this.state.region)).setDepth(UI_DEPTH + 10);
     this.trust.setVisible(this.state.maxTrust !== undefined);
     new Button(this, 8, 27, 98, 22, 'END TURN', () => this.endTurn(), 11).setDepth(UI_DEPTH + 10);
     this.undoButton = new Button(this, 110, 27, 50, 22, 'UNDO\nMOVE', () => this.undoMove(), 7).setDepth(UI_DEPTH + 10);
@@ -178,7 +192,7 @@ export class BattleScene extends Phaser.Scene {
 
     // Top-right: turns left, random battle, map seed.
     this.turnBox = new TurnBox(this, GAME_WIDTH - 128, 8, 120, 26).setDepth(UI_DEPTH + 10);
-    new Button(this, GAME_WIDTH - 128, 40, 120, 15, 'RANDOM BATTLE', () => this.randomBattle()).setDepth(UI_DEPTH + 10);
+    if (!this.node) new Button(this, GAME_WIDTH - 128, 40, 120, 15, 'RANDOM BATTLE', () => this.randomBattle()).setDepth(UI_DEPTH + 10);
     this.add
       .text(GAME_WIDTH - 8, 58, this.seed === null ? 'DEMO MISSION' : `MAP #${this.seed}`, textStyle(7, '#8a95a8'))
       .setOrigin(1, 0)
@@ -215,7 +229,11 @@ export class BattleScene extends Phaser.Scene {
     kb?.on('keydown-D', () => this.damageHovered());
     kb?.on('keydown-U', () => this.undoMove());
     // R replays the same battle once it is over.
-    kb?.on('keydown-R', () => this.over && this.scene.restart(this.seed === null ? {} : { seed: this.seed }));
+    kb?.on('keydown-R', () => this.over && this.scene.restart({ seed: this.seed, squad: this.team } satisfies BattleSetup));
+
+    const onDebugEnd = (won: boolean) => this.forceEnd(won);
+    this.game.events.on('debug:end-battle', onDebugEnd);
+    this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => this.game.events.off('debug:end-battle', onDebugEnd));
 
     // The wild Pokémon make the first move: they close in and telegraph their attacks.
     void this.enemyPhase(true);
@@ -238,14 +256,17 @@ export class BattleScene extends Phaser.Scene {
 
   private spawnUnit(u: Unit): void {
     const p = surfaceAt(this.state, ORIGIN, u.pos);
-    const ringColor = u.side === 'player' ? 0x6fb7ff : u.alpha ? 0xffc83d : 0xff6a5c;
+    const tier = speciesInfo(u.species).tier;
+    const ringColor = u.side === 'player' ? 0x6fb7ff : tier === 'legendary' ? 0xffd25a : tier === 'boss' ? 0xb07cff : u.alpha ? 0xffc83d : 0xff6a5c;
     const ring = this.add.ellipse(0, 0, TILE_W * 0.55, TILE_H * 0.5).setStrokeStyle(u.alpha ? 2 : 1.5, ringColor, 0.9);
     const shadow = this.add.ellipse(0, 0, TILE_W * 0.38, TILE_H * 0.3, 0x000000, 0.35);
+    // Team-colored footing: blue for your Pokémon, red for wild ones.
+    const footing = this.add.ellipse(0, 0, TILE_W * 0.55, TILE_H * 0.5, u.side === 'player' ? 0x2f7de0 : 0xd0402f, 0.28);
     const ripple = this.add.ellipse(0, -SUBMERGE + 1, TILE_W * 0.42, TILE_H * 0.32).setStrokeStyle(1, 0xd6ecfa, 0.8);
     // Alphas are a bit bigger, as in Into the Breach.
-    const sprite = this.add.sprite(0, 0, '__DEFAULT').setScale(u.alpha ? 1.15 : 1);
-    const container = this.add.container(p.x, p.y, [shadow, ring, sprite, ripple]).setDepth(depthOf(u.pos, 5));
-    const bar = new HealthBar(this, u.hp, u.maxHp, speciesOf(u.species)).setDepth(UI_DEPTH);
+    const sprite = this.add.sprite(0, 0, '__DEFAULT').setScale(tier === 'legendary' ? 1.5 : tier === 'boss' ? 1.35 : u.alpha ? 1.15 : 1);
+    const container = this.add.container(p.x, p.y, [footing, shadow, ring, sprite, ripple]).setDepth(depthOf(u.pos, 5));
+    const bar = new HealthBar(this, u.hp, u.maxHp, speciesOf(u.species), u.side).setDepth(UI_DEPTH);
     const anims = getManifest(this, u.species).anims;
     const head = Math.min(anims.Idle?.headY ?? -24, anims.Walk?.headY ?? -24);
     this.tweens.add({ targets: ripple, scaleX: 1.15, scaleY: 1.15, alpha: 0.4, duration: 700, yoyo: true, repeat: -1 });
@@ -405,9 +426,10 @@ export class BattleScene extends Phaser.Scene {
   }
 
   /** Starts a new generated battle; available any time except during animations. */
+  /** Back to the team screen with a newly generated area (keeping the current squad preselected). */
   private randomBattle(): void {
     if (this.busy && !this.over) return;
-    this.scene.restart({ seed: Math.floor(Math.random() * 1_000_000) });
+    this.scene.start('team', { seed: Math.floor(Math.random() * 1_000_000), squad: this.team } satisfies BattleSetup);
   }
 
   private endTurn(): void {
@@ -474,6 +496,10 @@ export class BattleScene extends Phaser.Scene {
   }
 
   private updateTurnLabel(): void {
+    if (this.state.bossId) {
+      const boss = this.state.units.find((u) => u.id === this.state.bossId);
+      if (boss) return this.turnBox.setGoal(`Knock out ${speciesInfo(boss.species).name}`);
+    }
     this.turnBox.setTurns(this.turnsLeft());
   }
 
@@ -563,11 +589,40 @@ export class BattleScene extends Phaser.Scene {
       .text(GAME_WIDTH / 2, GAME_HEIGHT / 2 - 10, result, textStyle(28, color, { fontStyle: 'bold', stroke: '#0b0d12', strokeThickness: 5 }))
       .setOrigin(0.5)
       .setDepth(UI_DEPTH + 50);
-    this.add
-      .text(GAME_WIDTH / 2, GAME_HEIGHT / 2 + 16, 'Press R to restart', textStyle(9, '#e6ebf2', { stroke: '#0b0d12', strokeThickness: 3 }))
-      .setOrigin(0.5)
-      .setDepth(UI_DEPTH + 50);
+    if (this.node) {
+      // Run battle: carry the result over to the run.
+      new Button(this, GAME_WIDTH / 2 - 60, GAME_HEIGHT / 2 + 10, 120, 22, 'CONTINUE', () => this.finishRunBattle(result === 'VICTORY'), 10).setDepth(
+        UI_DEPTH + 50,
+      );
+    } else {
+      this.add
+        .text(GAME_WIDTH / 2, GAME_HEIGHT / 2 + 16, 'Press R to restart', textStyle(9, '#e6ebf2', { stroke: '#0b0d12', strokeThickness: 3 }))
+        .setOrigin(0.5)
+        .setDepth(UI_DEPTH + 50);
+    }
     return true;
+  }
+
+  /** Applies the battle to the run, then shows the reward (or the end of the run). */
+  private finishRunBattle(won: boolean): void {
+    const run = getRun(this);
+    if (!run || !this.node) return;
+    const { run: after, money, offers } = applyBattle(run, this.node, this.state, won);
+    setRun(this, after);
+    if (after.status !== 'active') this.scene.start('choice', { mode: 'end' } satisfies ChoiceSetup);
+    else this.scene.start('choice', { mode: 'reward', node: this.node, money, offers } satisfies ChoiceSetup);
+  }
+
+  /** Debug menu: end the battle right now. */
+  private forceEnd(won: boolean): void {
+    if (this.over) return;
+    if (won) {
+      this.state = { ...this.state, units: this.state.units.map((u) => (u.side === 'wild' ? { ...u, hp: 0 } : u)), spawns: [], reinforcements: [] };
+    } else {
+      this.state = { ...this.state, units: this.state.units.map((u) => (u.side === 'player' ? { ...u, hp: 0 } : u)) };
+    }
+    this.busy = false;
+    this.checkEnd(true);
   }
 
   /** Big centered phase label that fades in and out. */
@@ -840,6 +895,7 @@ export class BattleScene extends Phaser.Scene {
 
   private clearPreview(): void {
     this.arrows.clear();
+    this.groundArrows.clear();
     this.applyHpPreview(new Map());
   }
 
@@ -892,30 +948,81 @@ export class BattleScene extends Phaser.Scene {
     ]);
   }
 
-  private drawArrow(from: Position, to: Position, color: number, blocked: boolean, g = this.arrows): void {
-    const a = surfaceAt(this.state, ORIGIN, from);
-    const flatTo = surfaceAt(this.state, ORIGIN, to);
-    const b: ScreenPoint = blocked ? { x: a.x + (flatTo.x - a.x) * 0.55, y: a.y + (flatTo.y - a.y) * 0.55 } : flatTo;
-    const angle = Math.atan2(b.y - a.y, b.x - a.x);
-    const head = (len: number, spread: number) => ({ x: b.x - Math.cos(angle + spread) * len, y: b.y - Math.sin(angle + spread) * len });
-    const tri = [b, head(6, 0.6), head(6, -0.6)].map((p) => new Phaser.Math.Vector2(p.x, p.y));
+  /** Screen point of a continuous grid coordinate (tile (x, y) spans [x, x+1] x [y, y+1]). */
+  private projectGrid(gx: number, gy: number): ScreenPoint {
+    return { x: ORIGIN.x + ((gx - gy) * TILE_W) / 2, y: ORIGIN.y + ((gx + gy) * TILE_H) / 2 };
+  }
 
-    g.lineStyle(4, 0x0b0d12).lineBetween(a.x, a.y, b.x, b.y);
-    g.fillStyle(0x0b0d12).fillTriangle(tri[0]!.x, tri[0]!.y + 1, tri[1]!.x, tri[1]!.y + 1, tri[2]!.x, tri[2]!.y + 1);
-    g.lineStyle(2, color).lineBetween(a.x, a.y, b.x - Math.cos(angle) * 3, b.y - Math.sin(angle) * 3);
-    g.fillStyle(color).fillPoints(tri, true);
-    if (blocked) {
-      g.lineStyle(2, 0xff5a4a).lineBetween(b.x - 3, b.y - 3, b.x + 3, b.y + 3).lineBetween(b.x - 3, b.y + 3, b.x + 3, b.y - 3);
+  /**
+   * Arrow lying flat on the board, drawn in grid space then projected, so it runs parallel
+   * to the tile edges (Into the Breach style). Coordinates are continuous grid positions.
+   * `dashed` draws the shaft as separate dashes (aim lines).
+   */
+  private flatArrow(
+    g: Phaser.GameObjects.Graphics,
+    from: { x: number; y: number },
+    to: { x: number; y: number },
+    color: number,
+    { width = 0.16, headWidth = 0.42, headLength = 0.3, dashed = false } = {},
+  ): void {
+    const len = Math.hypot(to.x - from.x, to.y - from.y);
+    if (len < 0.05) return;
+    const u = { x: (to.x - from.x) / len, y: (to.y - from.y) / len };
+    const p = { x: -u.y, y: u.x };
+    const at = (along: number, side: number) => this.projectGrid(from.x + u.x * along + p.x * side, from.y + u.y * along + p.y * side);
+    const neck = Math.max(0, len - headLength);
+    const shapes: ScreenPoint[][] = [];
+    if (dashed) {
+      for (let d = 0; d < neck - 0.05; d += 0.42) {
+        const e = Math.min(neck, d + 0.26);
+        shapes.push([at(d, width / 2), at(e, width / 2), at(e, -width / 2), at(d, -width / 2)]);
+      }
+      shapes.push([at(neck, headWidth / 2), at(len, 0), at(neck, -headWidth / 2)]);
+    } else {
+      shapes.push([at(0, width / 2), at(neck, width / 2), at(neck, headWidth / 2), at(len, 0), at(neck, -headWidth / 2), at(neck, -width / 2), at(0, -width / 2)]);
+    }
+    const vec = (pts: ScreenPoint[], dy = 0) => pts.map((q) => new Phaser.Math.Vector2(q.x, q.y + dy));
+    for (const shape of shapes) g.fillStyle(0x000000, 0.35).fillPoints(vec(shape, 1.5), true);
+    for (const shape of shapes) {
+      g.fillStyle(color).fillPoints(vec(shape), true);
+      g.lineStyle(1, 0x0b0d12, 0.9).strokePoints(vec(shape), true);
     }
   }
+
+  /** Push arrow from a unit's tile into the next one; a blocked push stops short with a cross. */
+  private drawArrow(from: Position, to: Position, color: number, blocked: boolean, g = this.groundArrows): void {
+    const c = { x: from.x + 0.5, y: from.y + 0.5 };
+    const u = { x: to.x - from.x, y: to.y - from.y };
+    const reach = blocked ? 0.5 : 0.95;
+    this.flatArrow(g, { x: c.x + u.x * 0.18, y: c.y + u.y * 0.18 }, { x: c.x + u.x * reach, y: c.y + u.y * reach }, color);
+    if (blocked) {
+      const x = this.projectGrid(c.x + u.x * 0.62, c.y + u.y * 0.62);
+      g.lineStyle(3, 0x0b0d12).lineBetween(x.x - 3, x.y - 3, x.x + 3, x.y + 3).lineBetween(x.x - 3, x.y + 3, x.x + 3, x.y - 3);
+      g.lineStyle(1.5, 0xff5a4a).lineBetween(x.x - 3, x.y - 3, x.x + 3, x.y + 3).lineBetween(x.x - 3, x.y + 3, x.x + 3, x.y - 3);
+    }
+  }
+
 
   /** Wine-red tile with horizontal hatching, marking where an attack will deal damage. */
   /**
    * Trajectory of a ranged move: a dashed straight line for shots, a dashed parabola with an
    * arrowhead for lobbed (artillery) moves, as in Into the Breach. Nothing for melee moves.
    */
-  private drawAim(g: Phaser.GameObjects.Graphics, pattern: Pattern, from: Position, to: Position, color: number): void {
+  private drawAim(g: Phaser.GameObjects.Graphics, pattern: Pattern, from: Position, to: Position, color: number, ground = this.groundArrows): void {
     if (pattern === 'melee' || pattern === 'around') return;
+    if (pattern !== 'artillery') {
+      // Straight shot: dashed flat arrow along the row/column, from the user's tile edge into the hit tile.
+      const len = Math.abs(to.x - from.x) + Math.abs(to.y - from.y);
+      const u = { x: Math.sign(to.x - from.x), y: Math.sign(to.y - from.y) };
+      const c = { x: from.x + 0.5, y: from.y + 0.5 };
+      this.flatArrow(ground, { x: c.x + u.x * 0.45, y: c.y + u.y * 0.45 }, { x: c.x + u.x * (len - 0.1), y: c.y + u.y * (len - 0.1) }, color, {
+        width: 0.12,
+        headWidth: 0.36,
+        headLength: 0.26,
+        dashed: true,
+      });
+      return;
+    }
     const a = surfaceAt(this.state, ORIGIN, from);
     const b = surfaceAt(this.state, ORIGIN, to);
     const arc = pattern === 'artillery';
@@ -987,7 +1094,7 @@ export class BattleScene extends Phaser.Scene {
       const move = MOVES[intent.moveId as MoveId];
 
       for (const e of effects) if (e.kind === 'damage') this.dangerTile(g, e.at);
-      this.drawAim(this.aimG, move.pattern, user.pos, effects[0]?.at ?? target, DANGER.edge);
+      this.drawAim(this.aimG, move.pattern, user.pos, effects[0]?.at ?? target, DANGER.edge, g);
       for (const e of applyEffects(this.state, effects).events) {
         if (e.kind === 'push') this.drawArrow(e.from, e.to, 0xffc2bb, false, g);
         if (e.kind === 'bump') this.drawArrow(e.at, step(e.at, e.dir), 0xff5a4a, true, g);
@@ -1016,6 +1123,7 @@ export class BattleScene extends Phaser.Scene {
     const g = this.overlay;
     g.clear();
     this.arrows.clear();
+    this.groundArrows.clear();
     for (const l of this.previewLabels) l.destroy();
     this.previewLabels = [];
     this.tileInfo.show(this.state, this.hovered);

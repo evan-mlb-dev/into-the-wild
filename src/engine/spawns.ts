@@ -114,6 +114,10 @@ export function missionOutcome(state: GameState, turnSurvived = false): MissionO
   const alive = (side: 'player' | 'wild') => state.units.some((u) => u.side === side && u.hp > 0);
   if (!alive('player')) return 'defeat';
   if (state.maxTrust !== undefined && (state.trust ?? 0) <= 0) return 'defeat';
+  if (state.bossId) {
+    const boss = state.units.find((u) => u.id === state.bossId);
+    if (!boss || boss.hp <= 0) return 'victory';
+  }
   const turn = state.turn ?? 0;
   if (turnSurvived && state.maxTurns !== undefined && turn >= state.maxTurns) return 'victory';
   const moreComing = (state.spawns?.length ?? 0) > 0 || (state.reinforcements ?? []).some((r) => r.turn >= turn);
