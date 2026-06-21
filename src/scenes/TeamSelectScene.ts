@@ -37,7 +37,7 @@ export interface BattleSetup {
   readonly node?: RunNode;
 }
 
-const BOX = { x: 8, y: 30, cols: 4, cardW: 54, cardH: 52, gap: 4 };
+const BOX = { x: 8, y: 28, cols: 4, cardW: 54, cardH: 46, gap: 4, header: 10 };
 const TEAM = { x: 246, y: 214, slotW: 54, slotH: 76, gap: 4 };
 const ENEMY = { x: 426, y: 30, w: 206, h: 278 };
 const DETAIL_X = 246;
@@ -146,34 +146,59 @@ export class TeamSelectScene extends Phaser.Scene {
 
   // ---------------------------------------------------------------- PC box
 
+  /** PC box grouped by archetype: one labelled row per archetype, in the archetype order. */
   private drawBox(): void {
     this.boxLayer.removeAll(true);
-    this.pc.forEach((entry, i) => {
-      const x = BOX.x + (i % BOX.cols) * (BOX.cardW + BOX.gap);
-      const y = BOX.y + Math.floor(i / BOX.cols) * (BOX.cardH + BOX.gap);
-      const picked = this.inTeam(entry);
-      const full = !picked && this.team.length >= SQUAD_SIZE;
-      const card = this.speciesCard(entry, x, y, BOX.cardW, BOX.cardH, picked ? 0xffe066 : 0x46546e);
-      if (picked) card.push(this.add.text(x + BOX.cardW - 2, y + 2, '✓', textStyle(8, '#ffe066', { fontStyle: 'bold', stroke: '#0b0d12', strokeThickness: 2 })).setOrigin(1, 0));
-      if (full) for (const o of card) (o as unknown as Phaser.GameObjects.Components.Alpha).setAlpha?.(0.45);
-      const zone = this.add.zone(x, y, BOX.cardW, BOX.cardH).setOrigin(0).setInteractive({ useHandCursor: !full || picked });
-      zone.on(Phaser.Input.Events.GAMEOBJECT_POINTER_OVER, () => this.hover(entry));
-      zone.on(Phaser.Input.Events.GAMEOBJECT_POINTER_OUT, () => this.hover(null));
-      zone.on(Phaser.Input.Events.GAMEOBJECT_POINTER_DOWN, () => this.toggle(entry));
-      this.boxLayer.add([...card, zone]);
-    });
+    let y = BOX.y;
+    for (const archetype of Object.keys(ARCHETYPES) as (keyof typeof ARCHETYPES)[]) {
+      const members = this.pc.filter((e) => speciesOf(e.species).archetype === archetype);
+      if (members.length === 0) continue;
+      this.boxLayer.add(
+        this.add.text(BOX.x, y, ARCHETYPES[archetype].name.toUpperCase(), textStyle(6.5, '#c79bff', { fontStyle: 'bold' })),
+      );
+      y += BOX.header;
+      members.forEach((entry, i) => {
+        const x = BOX.x + (i % BOX.cols) * (BOX.cardW + BOX.gap);
+        const cy = y + Math.floor(i / BOX.cols) * (BOX.cardH + BOX.gap);
+        this.boxCard(entry, x, cy);
+      });
+      y += Math.ceil(members.length / BOX.cols) * (BOX.cardH + BOX.gap) + 2;
+    }
   }
 
+  private boxCard(entry: BoxEntry, x: number, y: number): void {
+    const picked = this.inTeam(entry);
+    const full = !picked && this.team.length >= SQUAD_SIZE;
+    // The row header already names the archetype.
+    const card = this.speciesCard(entry, x, y, BOX.cardW, BOX.cardH, picked ? 0xffe066 : 0x46546e, false);
+    if (picked) card.push(this.add.text(x + BOX.cardW - 2, y + 2, '✓', textStyle(8, '#ffe066', { fontStyle: 'bold', stroke: '#0b0d12', strokeThickness: 2 })).setOrigin(1, 0));
+    if (full) for (const o of card) (o as unknown as Phaser.GameObjects.Components.Alpha).setAlpha?.(0.45);
+    const zone = this.add.zone(x, y, BOX.cardW, BOX.cardH).setOrigin(0).setInteractive({ useHandCursor: !full || picked });
+    zone.on(Phaser.Input.Events.GAMEOBJECT_POINTER_OVER, () => this.hover(entry));
+    zone.on(Phaser.Input.Events.GAMEOBJECT_POINTER_OUT, () => this.hover(null));
+    zone.on(Phaser.Input.Events.GAMEOBJECT_POINTER_DOWN, () => this.toggle(entry));
+    this.boxLayer.add([...card, zone]);
+  }
+
+
   /** Card with portrait, name and archetype; returns its objects. */
-  private speciesCard(entry: BoxEntry, x: number, y: number, w: number, h: number, border: number): Phaser.GameObjects.GameObject[] {
+  private speciesCard(
+    entry: BoxEntry,
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+    border: number,
+    showArchetype = true,
+  ): Phaser.GameObjects.GameObject[] {
     const def = speciesOf(entry.species);
     const g = this.add.graphics();
     drawPanel(g, x, y, w, h, border);
-    const size = Math.min(40, w - 14);
+    const size = Math.min(40, w - 14, h - 15);
     g.fillStyle(0x0b0d12).fillRect(x + w / 2 - size / 2 - 1, y + 3, size + 2, size + 2);
     const portrait = this.add.image(x + w / 2, y + 4, portraitKey(entry.species)).setOrigin(0.5, 0).setDisplaySize(size, size);
     const name = this.add
-      .text(x + w / 2, y + size + 6, displayName(entry.species), textStyle(6.5, '#e6ebf2', { fontStyle: 'bold' }))
+      .text(x + w / 2, y + size + 5, displayName(entry.species), textStyle(6.5, '#e6ebf2', { fontStyle: 'bold' }))
       .setOrigin(0.5, 0);
     const arch = this.add
       .text(x + 2, y + 2, ARCHETYPES[def.archetype].name.toUpperCase(), textStyle(5, '#c79bff', { fontStyle: 'bold', stroke: '#0b0d12', strokeThickness: 2 }))
@@ -181,7 +206,8 @@ export class TeamSelectScene extends Phaser.Scene {
     const level = this.add
       .text(x + w - 2, y + size - 4, `Lv${levelOf(entry.xp)}`, textStyle(5.5, '#ffe066', { fontStyle: 'bold', stroke: '#0b0d12', strokeThickness: 2 }))
       .setOrigin(1, 0);
-    return [g, portrait, name, arch, level];
+    if (!showArchetype) arch.destroy();
+    return showArchetype ? [g, portrait, name, arch, level] : [g, portrait, name, level];
   }
 
   // ---------------------------------------------------------------- team slots
@@ -200,13 +226,11 @@ export class TeamSelectScene extends Phaser.Scene {
         continue;
       }
       const card = this.speciesCard(entry, x, y, TEAM.slotW, TEAM.slotH, 0x6fb7ff);
-      const types = this.add.container();
-      let bx = x + 6;
-      for (const type of speciesOf(entry.species).types) bx += drawTypeBadge(this, types, bx, y + 62, type);
-      types.setScale(0.85);
-      // Center the badge row under the name.
-      const rowWidth = bx - (x + 6) - 3;
-      types.setX(x + (TEAM.slotW - rowWidth) / 2 - (x + 6));
+      // Type badges centered under the name (local coordinates, then scaled down).
+      const types = this.add.container(x + TEAM.slotW / 2, y + 63).setScale(0.85);
+      let bx = 0;
+      for (const type of speciesOf(entry.species).types) bx += drawTypeBadge(this, types, bx, 0, type);
+      for (const o of types.list) (o as unknown as Phaser.GameObjects.Components.Transform).x -= (bx - 3) / 2;
       const zone = this.add.zone(x, y, TEAM.slotW, TEAM.slotH).setOrigin(0).setInteractive({ useHandCursor: true });
       zone.on(Phaser.Input.Events.GAMEOBJECT_POINTER_OVER, () => this.hover(entry));
       zone.on(Phaser.Input.Events.GAMEOBJECT_POINTER_OUT, () => this.hover(null));

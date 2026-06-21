@@ -28,14 +28,14 @@ const MAP = { left: 200, right: 528, bottom: 332, top: 30 };
 const colX = (col: number) => MAP.left + (col * (MAP.right - MAP.left)) / (MAP_COLUMNS - 1);
 const floorY = (floor: number) => MAP.bottom - (floor * (MAP.bottom - MAP.top)) / (FLOORS - 1);
 
-const KIND_STYLE: Record<RunNode['kind'], { color: number; glyph: string }> = {
-  battle: { color: 0xc8553f, glyph: '⚔' },
-  elite: { color: 0xe0a030, glyph: '★' },
-  event: { color: 0x9b6fe0, glyph: '?' },
-  shop: { color: 0x4caf50, glyph: '$' },
-  rest: { color: 0x4aa3df, glyph: '+' },
-  boss: { color: 0xb03a2e, glyph: '' },
-  legendary: { color: 0xffd25a, glyph: '' },
+const KIND_STYLE: Record<RunNode['kind'], { color: number }> = {
+  battle: { color: 0xc8553f },
+  elite: { color: 0xe0a030 },
+  event: { color: 0x9b6fe0 },
+  shop: { color: 0x4caf50 },
+  rest: { color: 0x4aa3df },
+  boss: { color: 0xb03a2e },
+  legendary: { color: 0xffd25a },
 };
 
 /**
@@ -94,7 +94,12 @@ export class RunMapScene extends Phaser.Scene {
     const kinds: RunNode['kind'][] = ['battle', 'elite', 'event', 'shop', 'rest', 'boss', 'legendary'];
     kinds.forEach((k, i) => {
       const y = 18 + i * 13;
-      this.add.circle(GAME_WIDTH - 74, y, 4, KIND_STYLE[k].color).setStrokeStyle(1, 0x0b0d12);
+      // Same medallion as on the map, scaled down.
+      const icon = this.add.graphics({ x: GAME_WIDTH - 74, y }).setScale(0.55);
+      icon.fillStyle(0x0b0d12).fillCircle(0, 0, 11);
+      icon.fillStyle(shade(KIND_STYLE[k].color, 0.62)).fillCircle(0, 0, 9.5);
+      icon.fillStyle(KIND_STYLE[k].color).fillCircle(0, -0.5, 8);
+      drawNodeIcon(icon, k, 0xffffff);
       this.add.text(GAME_WIDTH - 66, y, NODE_LABEL[k], textStyle(6.5, '#c8cdd8')).setOrigin(0, 0.5);
     });
   }
@@ -187,20 +192,29 @@ export class RunMapScene extends Phaser.Scene {
   private drawNode(n: RunNode, reachable: boolean, visited: boolean, current: boolean): void {
     const x = colX(n.col);
     const y = floorY(n.floor);
-    const style = KIND_STYLE[n.kind];
-    const r = 8;
-    const dim = !reachable && !visited && !current;
+    const r = 9;
+    // Opaque medallions: future nodes are muted toward the background instead of transparent.
+    const upcoming = !reachable && !visited && !current;
+    const base = visited && !current ? 0x4a5468 : upcoming ? mix(KIND_STYLE[n.kind].color, 0x1c2230, 0.45) : KIND_STYLE[n.kind].color;
+    const iconColor = upcoming ? 0xc8cdd8 : 0xffffff;
+
     const node = this.add.container(x, y);
-    const halo = this.add.circle(0, 0, r + 4, current ? 0xffe066 : 0xffffff, reachable || current ? 0.9 : 0);
-    const rim = this.add.circle(0, 0, r + 2, 0x0b0d12);
-    const disc = this.add.circle(0, 0, r, visited && !current ? 0x3a4252 : style.color);
-    const shine = this.add.circle(-2.5, -2.5, r * 0.45, 0xffffff, visited && !current ? 0.06 : 0.22);
-    const glyph = this.add
-      .text(0, 0.5, visited && !current ? '✓' : style.glyph, textStyle(8.5, '#ffffff', { fontStyle: 'bold', stroke: '#0b0d12', strokeThickness: 2 }))
-      .setOrigin(0.5);
-    node.add([halo, rim, disc, shine, glyph]);
-    if (dim) node.setAlpha(0.5);
-    if (reachable) this.tweens.add({ targets: halo, scale: 1.3, alpha: 0.15, duration: 650, yoyo: true, repeat: -1 });
+    const g = this.add.graphics();
+    g.fillStyle(0x000000, 0.45).fillCircle(0, 2, r + 2);
+    g.fillStyle(current ? 0xffe066 : reachable ? 0xffffff : 0x0b0d12).fillCircle(0, 0, r + 2);
+    g.fillStyle(0x0b0d12).fillCircle(0, 0, r + 0.5);
+    g.fillStyle(shade(base, 0.62)).fillCircle(0, 0, r);
+    g.fillStyle(base).fillCircle(0, -0.5, r - 1.5);
+    g.fillStyle(0xffffff, upcoming ? 0.08 : 0.2).fillEllipse(0, -r * 0.45, r * 1.2, r * 0.6);
+    drawNodeIcon(g, visited && !current ? 'visited' : n.kind, iconColor);
+    node.add(g);
+
+    if (reachable) {
+      // Crisp ring expanding outward, inviting the click.
+      const pulse = this.add.circle(0, 0, r + 3).setStrokeStyle(1.5, 0xffe066, 1);
+      node.addAt(pulse, 0);
+      this.tweens.add({ targets: pulse, scale: 1.45, alpha: 0, duration: 900, repeat: -1, ease: 'Sine.easeOut' });
+    }
 
     const zone = this.add.zone(x - r - 3, y - r - 3, r * 2 + 6, r * 2 + 6).setOrigin(0).setInteractive({ useHandCursor: reachable });
     zone.on(Phaser.Input.Events.GAMEOBJECT_POINTER_OVER, () => {
@@ -293,5 +307,69 @@ export class RunMapScene extends Phaser.Scene {
     const setup: NodeSetup = { node };
     if (isBattleNode(node)) this.scene.start('team', setup);
     else if (encounterFor(this.run, node)) this.scene.start('choice', { mode: 'node', node });
+  }
+}
+
+/** Multiplies a color's channels by `f`. */
+function shade(color: number, f: number): number {
+  const c = Phaser.Display.Color.IntegerToColor(color);
+  return Phaser.Display.Color.GetColor(Math.round(c.red * f), Math.round(c.green * f), Math.round(c.blue * f));
+}
+
+/** Blends `a` toward `b` by `t` (0..1). */
+function mix(a: number, b: number, t: number): number {
+  const ca = Phaser.Display.Color.IntegerToColor(a);
+  const cb = Phaser.Display.Color.IntegerToColor(b);
+  const l = (x: number, y: number) => Math.round(x + (y - x) * t);
+  return Phaser.Display.Color.GetColor(l(ca.red, cb.red), l(ca.green, cb.green), l(ca.blue, cb.blue));
+}
+
+/** Vector icon for a map node, centered on (0, 0), with a dark outline for contrast. */
+function drawNodeIcon(g: Phaser.GameObjects.Graphics, kind: RunNode['kind'] | 'visited', color: number): void {
+  const V = (x: number, y: number) => new Phaser.Math.Vector2(x, y);
+  const stroke = (width: number, segments: [number, number, number, number][]) => {
+    for (const [w, c] of [[width + 2, 0x0b0d12], [width, color]] as const) {
+      g.lineStyle(w, c);
+      for (const [x1, y1, x2, y2] of segments) g.lineBetween(x1, y1, x2, y2);
+    }
+  };
+  switch (kind) {
+    case 'battle':
+      // Crossed swords.
+      stroke(1.6, [[-4, -4, 4, 4], [4, -4, -4, 4]]);
+      stroke(1.4, [[-5, 1, -1, 5], [5, 1, 1, 5]]);
+      break;
+    case 'elite': {
+      const pts = Array.from({ length: 10 }, (_, i) => {
+        const a = -Math.PI / 2 + (i * Math.PI) / 5;
+        const rad = i % 2 ? 2.3 : 5.4;
+        return V(Math.cos(a) * rad, Math.sin(a) * rad + 0.3);
+      });
+      g.fillStyle(0x0b0d12).fillPoints(pts.map((p) => V(p.x * 1.25, p.y * 1.25)), true);
+      g.fillStyle(color).fillPoints(pts, true);
+      break;
+    }
+    case 'event':
+      // Question mark.
+      stroke(1.8, [[-2.5, -3.5, -1, -5], [-1, -5, 2, -5], [2, -5, 3, -3.5], [3, -3.5, 0, -0.5], [0, -0.5, 0, 1.5]]);
+      g.fillStyle(0x0b0d12).fillCircle(0, 4.2, 1.9);
+      g.fillStyle(color).fillCircle(0, 4.2, 1.1);
+      break;
+    case 'shop':
+      // Shopping bag.
+      g.fillStyle(0x0b0d12).fillRect(-5, -2.5, 10, 8.5);
+      g.fillStyle(color).fillRect(-4, -1.5, 8, 6.5);
+      stroke(1.2, [[-2, -2, -2, -4.5], [-2, -4.5, 2, -4.5], [2, -4.5, 2, -2]]);
+      break;
+    case 'rest':
+      // Plus sign (Pokémon Center).
+      g.fillStyle(0x0b0d12).fillRect(-2.5, -6, 5, 12).fillRect(-6, -2.5, 12, 5);
+      g.fillStyle(color).fillRect(-1.5, -5, 3, 10).fillRect(-5, -1.5, 10, 3);
+      break;
+    case 'visited':
+      stroke(2, [[-4, 0, -1, 3.5], [-1, 3.5, 4.5, -3.5]]);
+      break;
+    default:
+      break;
   }
 }
