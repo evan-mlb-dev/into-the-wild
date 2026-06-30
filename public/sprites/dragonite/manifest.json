@@ -1,0 +1,76 @@
+{
+  "dex": "0149",
+  "shadowSize": 2,
+  "anims": {
+    "Idle": {
+      "file": "Idle-Anim.png",
+      "frameWidth": 40,
+      "frameHeight": 64,
+      "groundY": 4,
+      "headY": -36,
+      "columns": 7,
+      "rows": 8,
+      "durations": [
+        40,
+        2,
+        2,
+        3,
+        3,
+        2,
+        2
+      ]
+    },
+    "Walk": {
+      "file": "Walk-Anim.png",
+      "frameWidth": 40,
+      "frameHeight": 56,
+      "groundY": 4,
+      "headY": -32,
+      "columns": 4,
+      "rows": 8,
+      "durations": [
+        8,
+        12,
+        8,
+        12
+      ]
+    },
+    "Attack": {
+      "file": "Attack-Anim.png",
+      "frameWidth": 72,
+      "frameHeight": 80,
+      "groundY": 2,
+      "headY": -42,
+      "columns": 13,
+      "rows": 8,
+      "durations": [
+        2,
+        4,
+        1,
+        1,
+        1,
+        2,
+        2,
+        2,
+        2,
+        2,
+        2,
+        2,
+        2
+      ]
+    },
+    "Hurt": {
+      "file": "Hurt-Anim.png",
+      "frameWidth": 48,
+      "frameHeight": 72,
+      "groundY": 2,
+      "headY": -37,
+      "columns": 2,
+      "rows": 8,
+      "durations": [
+        2,
+        8
+      ]
+    }
+  }
+}

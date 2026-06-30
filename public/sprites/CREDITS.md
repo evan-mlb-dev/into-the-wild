@@ -13,12 +13,49 @@ licensed [CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/).
 - **ekans** (#0023): sprites CHUNSOFT, <@!356635814668664832> · portrait CHUNSOFT
 - **machop** (#0066): sprites CHUNSOFT, <@!237286997645983744> · portrait CHUNSOFT
 - **pikachu** (#0025): sprites CHUNSOFT · portrait CHUNSOFT
-- **exeggcute** (#0102): sprites CHUNSOFT · portrait CHUNSOFT
 - **growlithe** (#0058): sprites CHUNSOFT, <@!356635814668664832>, <@!1377429093997477928> · portrait CHUNSOFT, <@!513590747694497792>, <@!120852359676035072>
 - **poliwag** (#0060): sprites CHUNSOFT · portrait CHUNSOFT
 - **cubone** (#0104): sprites CHUNSOFT, <@!356635814668664832>, <@!965734014604410990>, <@!1519393734008115314> · portrait CHUNSOFT
-- **psyduck** (#0054): sprites CHUNSOFT · portrait CHUNSOFT
+- **abra** (#0063): sprites CHUNSOFT, <@!356635814668664832> · portrait CHUNSOFT, <@!702275233125630042>
+- **kadabra** (#0064): sprites CHUNSOFT · portrait CHUNSOFT, <@!327927398941196289>, <@!544245909639397378>
+- **alakazam** (#0065): sprites CHUNSOFT · portrait CHUNSOFT
 - **eevee** (#0133): sprites CHUNSOFT · portrait CHUNSOFT
+- **machoke** (#0067): sprites CHUNSOFT · portrait CHUNSOFT, <@!702275233125630042>
+- **machamp** (#0068): sprites CHUNSOFT · portrait CHUNSOFT
+- **charmeleon** (#0005): sprites CHUNSOFT, <@!199989579682414592>, <@!193530896211509248>, <@!217653022094786560> · portrait CHUNSOFT, <@!327927398941196289>
+- **charizard** (#0006): sprites CHUNSOFT, <@!237286997645983744> · portrait CHUNSOFT
+- **arcanine** (#0059): sprites CHUNSOFT · portrait CHUNSOFT, <@!544245909639397378>
+- **wartortle** (#0008): sprites CHUNSOFT · portrait CHUNSOFT, <@!356635814668664832>
+- **blastoise** (#0009): sprites CHUNSOFT · portrait CHUNSOFT
+- **raichu** (#0026): sprites CHUNSOFT, <@!217653022094786560>, <@!276369635304275968> · portrait CHUNSOFT
+- **poliwhirl** (#0061): sprites CHUNSOFT · portrait CHUNSOFT, <@!702275233125630042>
+- **poliwrath** (#0062): sprites CHUNSOFT · portrait CHUNSOFT
+- **marowak** (#0105): sprites CHUNSOFT · portrait CHUNSOFT, <@!356635814668664832>
+- **ivysaur** (#0002): sprites CHUNSOFT · portrait CHUNSOFT
+- **venusaur** (#0003): sprites CHUNSOFT · portrait CHUNSOFT, <@!276175146304405514>
+- **vaporeon** (#0134): sprites CHUNSOFT · portrait CHUNSOFT, <@!544245909639397378>
+- **jolteon** (#0135): sprites CHUNSOFT, <@!474262233442942995> · portrait CHUNSOFT
+- **flareon** (#0136): sprites CHUNSOFT, <@!722542425196724289>, <@!702275233125630042> · portrait CHUNSOFT, <@!544245909639397378>, <@!343150274795405314>
+- **oddish** (#0043): sprites CHUNSOFT · portrait CHUNSOFT, <@!273594331577974785>
+- **paras** (#0046): sprites CHUNSOFT · portrait CHUNSOFT
+- **zubat** (#0041): sprites CHUNSOFT · portrait CHUNSOFT, <@!388753676140806175>
+- **mankey** (#0056): sprites CHUNSOFT · portrait CHUNSOFT
+- **magnemite** (#0081): sprites CHUNSOFT · portrait CHUNSOFT, <@!801938240562397194>
+- **voltorb** (#0100): sprites CHUNSOFT, <@!237286997645983744> · portrait CHUNSOFT, <@!702275233125630042>
 - **golem** (#0076): sprites CHUNSOFT, <@!356635814668664832> · portrait CHUNSOFT
 - **gyarados** (#0130): sprites CHUNSOFT · portrait CHUNSOFT
 - **mewtwo** (#0150): sprites CHUNSOFT, <@!702275233125630042> · portrait CHUNSOFT
+- **magikarp** (#0129): sprites CHUNSOFT · portrait CHUNSOFT, <@!408301000445788180>
+- **raticate** (#0020): sprites CHUNSOFT · portrait CHUNSOFT
+- **fearow** (#0022): sprites CHUNSOFT · portrait CHUNSOFT
+- **arbok** (#0024): sprites CHUNSOFT · portrait CHUNSOFT
+- **graveler** (#0075): sprites CHUNSOFT, <@!356635814668664832> · portrait CHUNSOFT, <@!283571466891427841>
+- **gloom** (#0044): sprites CHUNSOFT · portrait CHUNSOFT
+- **parasect** (#0047): sprites CHUNSOFT · portrait CHUNSOFT
+- **golbat** (#0042): sprites CHUNSOFT · portrait CHUNSOFT, <@!702275233125630042>
+- **primeape** (#0057): sprites CHUNSOFT · portrait CHUNSOFT
+- **magneton** (#0082): sprites CHUNSOFT · portrait CHUNSOFT, <@!262696514294513664>
+- **electrode** (#0101): sprites CHUNSOFT · portrait CHUNSOFT, <@!772726854188400641>
+- **dratini** (#0147): sprites CHUNSOFT, <@!702275233125630042> · portrait CHUNSOFT
+- **dragonair** (#0148): sprites CHUNSOFT · portrait CHUNSOFT, <@!356635814668664832>
+- **dragonite** (#0149): sprites CHUNSOFT, <@!268261643178344448>, <@!157796074457661440> · portrait CHUNSOFT
