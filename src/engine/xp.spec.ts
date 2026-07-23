@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { useMove } from './attack';
 import { getUnit, parseMap } from './grid';
-import { KO_XP, levelOf, levelProgress, XP_PER_LEVEL } from './xp';
+import { KO_XP, LEVEL_XP, levelOf, levelProgress, MAX_LEVEL } from './xp';
 import type { Side, Unit } from './types';
 
 const u = (id: string, x: number, side: Side, hp = 3, xp = 0): Unit => ({
@@ -9,10 +9,15 @@ const u = (id: string, x: number, side: Side, hp = 3, xp = 0): Unit => ({
 });
 
 describe('levels', () => {
-  it('computes level and progress from XP', () => {
+  it('computes level and progress from XP, capped at level 3', () => {
     expect(levelOf(0)).toBe(1);
-    expect(levelOf(XP_PER_LEVEL)).toBe(2);
-    expect(levelProgress(XP_PER_LEVEL + 5)).toBe(0.5);
+    expect(levelOf(14)).toBe(1);
+    expect(levelOf(15)).toBe(2);
+    expect(levelOf(39)).toBe(2);
+    expect(levelOf(40)).toBe(MAX_LEVEL);
+    expect(levelOf(999)).toBe(MAX_LEVEL);
+    expect(levelProgress(LEVEL_XP[2]! + (LEVEL_XP[3]! - LEVEL_XP[2]!) / 2)).toBe(0.5);
+    expect(levelProgress(999)).toBe(1);
   });
 });
 

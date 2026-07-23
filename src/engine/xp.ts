@@ -2,18 +2,25 @@ import type { BattleEvent } from './attack';
 import { getUnit } from './grid';
 import type { GameState } from './types';
 
-/** XP needed to gain a level. */
-export const XP_PER_LEVEL = 10;
+/** Levels go from 1 to 3. */
+export const MAX_LEVEL = 3;
+/** Total XP needed to reach each level (index = level): level 2 around floor 4, level 3 around floor 8. */
+export const LEVEL_XP: readonly number[] = [0, 0, 15, 40];
 /** Bonus XP for knocking out an opponent. */
 export const KO_XP = 2;
 
 export function levelOf(xp: number): number {
-  return 1 + Math.floor(xp / XP_PER_LEVEL);
+  let level = 1;
+  while (level < MAX_LEVEL && xp >= LEVEL_XP[level + 1]!) level++;
+  return level;
 }
 
-/** Progress toward the next level, from 0 to 1. */
+/** Progress toward the next level, from 0 to 1 (1 at the max level). */
 export function levelProgress(xp: number): number {
-  return (xp % XP_PER_LEVEL) / XP_PER_LEVEL;
+  const level = levelOf(xp);
+  if (level >= MAX_LEVEL) return 1;
+  const from = LEVEL_XP[level]!;
+  return (xp - from) / (LEVEL_XP[level + 1]! - from);
 }
 
 /**
