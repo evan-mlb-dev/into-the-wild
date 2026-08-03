@@ -4,21 +4,26 @@ import { getUnit, parseMap } from './grid';
 import { useMove } from './attack';
 import { movesOf, SPECIES_MOVES } from './moves';
 import { advanceSpawns } from './spawns';
-import { PLAYABLE_SPECIES, RECRUITABLE_SPECIES, SPECIES, speciesOf, WILD_SPECIES } from './species';
+import { EVOLUTIONS, isFinalForm, PARTNER_SPECIES, PLAYABLE_SPECIES, RECRUITABLE_SPECIES, SPECIES, speciesOf, WILD_SPECIES } from './species';
 import type { GameState, Unit } from './types';
 
 describe('every species follows its archetype budget', () => {
   it.each(Object.keys(SPECIES).filter((id) => !SPECIES[id]!.tier))('%s', (id) => {
     const def = speciesOf(id);
     const a = ARCHETYPES[def.archetype];
-    expect(Math.abs(def.hp - a.hp)).toBeLessThanOrEqual(1);
-    expect(Math.abs(def.movement - a.movement)).toBeLessThanOrEqual(1);
+    // Ascended Prodigies (Eevee's evolutions) are meant to blow past their budget.
+    if (!def.ascended) {
+      // Evolved wild forms get +2 HP on top of their base form's adjustment.
+      expect(Math.abs(def.hp - a.hp - (def.evolvedWild ? 2 : 0))).toBeLessThanOrEqual(1);
+      expect(Math.abs(def.movement - a.movement)).toBeLessThanOrEqual(1);
+    }
     const moves = movesOf(id);
     expect(moves.length).toBeGreaterThanOrEqual(2);
     expect(moves.length).toBeLessThanOrEqual(3);
     // Signature move = first move, in one of the archetype's patterns.
     expect(a.signature).toContain(moves[0]!.pattern);
-    for (const m of moves) expect(m.damage).toBeLessThanOrEqual(a.maxDamage);
+    // Fully evolved partners may hit 1 harder.
+    for (const m of moves) expect(m.damage).toBeLessThanOrEqual(a.maxDamage + (def.ascended ? 2 : isFinalForm(id) ? 1 : 0));
     expect(SPECIES_MOVES[id]).toBeDefined();
   });
 
@@ -29,9 +34,17 @@ describe('every species follows its archetype budget', () => {
   });
 
   it('every playable Pokémon stays in its lane: all its moves use its archetype patterns', () => {
-    for (const s of PLAYABLE_SPECIES) {
+    for (const s of PARTNER_SPECIES) {
       const allowed = ARCHETYPES[speciesOf(s).archetype].signature;
       for (const m of movesOf(s)) expect(allowed).toContain(m.pattern);
+    }
+  });
+
+  it('Eevee starts very weak and ascends far above its archetype when it evolves', () => {
+    expect(speciesOf('eevee').hp).toBe(ARCHETYPES.prodigy.hp);
+    for (const e of EVOLUTIONS.eevee!) {
+      expect(speciesOf(e).ascended).toBe(true);
+      expect(speciesOf(e).hp).toBeGreaterThanOrEqual(ARCHETYPES.prodigy.hp * 2);
     }
   });
 
@@ -49,6 +62,16 @@ describe('rosters', () => {
 
   it('bosses and legendaries are never playable', () => {
     for (const s of PLAYABLE_SPECIES) expect(speciesOf(s).tier).toBeUndefined();
+  });
+});
+
+describe('evolutions', () => {
+  it.each(Object.entries(EVOLUTIONS))('%s evolves within its archetype', (from, tos) => {
+    for (const to of tos) {
+      expect(speciesOf(to).archetype).toBe(speciesOf(from).archetype);
+      expect(SPECIES[to]).toBeDefined();
+      expect(RECRUITABLE_SPECIES).not.toContain(to);
+    }
   });
 });
 

@@ -6,7 +6,7 @@ import type { Pattern } from './moves';
  * which keeps the roster balanced as it grows.
  */
 
-export type ArchetypeId = 'brawler' | 'shooter' | 'artillery' | 'support' | 'skirmisher';
+export type ArchetypeId = 'brawler' | 'shooter' | 'artillery' | 'support' | 'skirmisher' | 'prodigy' | 'bomber';
 
 export interface Archetype {
   readonly id: ArchetypeId;
@@ -36,7 +36,7 @@ export const ARCHETYPES: Record<ArchetypeId, Archetype> = {
     hp: 3,
     movement: 3,
     threat: 3,
-    signature: ['melee', 'around'],
+    signature: ['melee', 'around', 'dash'],
     maxDamage: 2,
     range: 'melee',
   },
@@ -72,8 +72,32 @@ export const ARCHETYPES: Record<ArchetypeId, Archetype> = {
     hp: 2,
     movement: 3,
     threat: 2,
-    signature: ['pull', 'around'],
+    signature: ['pull', 'around', 'melee', 'projectile'],
     maxDamage: 1,
+    range: 'utility',
+  },
+  prodigy: {
+    id: 'prodigy',
+    name: 'Prodigy',
+    itb: '—',
+    role: 'Very weak at first, but evolves into a powerhouse.',
+    hp: 2,
+    movement: 3,
+    threat: 1,
+    signature: ['melee', 'projectile', 'around', 'dash', 'leap', 'self', 'cross'],
+    maxDamage: 1,
+    range: 'melee',
+  },
+  bomber: {
+    id: 'bomber',
+    name: 'Bomber',
+    itb: 'Blast Psion',
+    role: 'Rolls up to its target and explodes, knocking itself out.',
+    hp: 2,
+    movement: 3,
+    threat: 4,
+    signature: ['around'],
+    maxDamage: 3,
     range: 'utility',
   },
   skirmisher: {
