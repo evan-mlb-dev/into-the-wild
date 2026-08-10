@@ -15,10 +15,10 @@ describe('push', () => {
     expect(getUnit(state, 'a').hp).toBe(3);
   });
 
-  it('bumps against the map edge and rocks', () => {
+  it('stays put without damage against the map edge, bumps against rocks', () => {
     const edge = push(parseMap(['...'], [u('a', 0, 0)]), 'a', 'left');
-    expect(edge.outcome.kind).toBe('blocked-by-terrain');
-    expect(getUnit(edge.state, 'a')).toMatchObject({ pos: { x: 0, y: 0 }, hp: 2 });
+    expect(edge.outcome.kind).toBe('blocked-by-edge');
+    expect(getUnit(edge.state, 'a')).toMatchObject({ pos: { x: 0, y: 0 }, hp: 3 });
 
     const rock = push(parseMap(['.#'], [u('a', 0, 0)]), 'a', 'right');
     expect(rock.outcome.kind).toBe('blocked-by-terrain');

@@ -1,3 +1,5 @@
+import type { StatusId } from './statuses';
+import type { TalentId } from './talents';
 import type { RegionId } from './regions';
 /** Core data model of the rules engine. Everything here is plain, immutable data. */
 
@@ -11,6 +13,8 @@ export type Direction = 'up' | 'down' | 'left' | 'right';
 export type Terrain = 'plain' | 'grass' | 'water' | 'rock' | 'building';
 
 export type Side = 'player' | 'wild';
+
+export type Arena = 'cave' | 'pond';
 
 export interface Tile {
   readonly terrain: Terrain;
@@ -27,10 +31,38 @@ export interface Unit {
   readonly movement: number;
   /** Alpha variant: +1 HP and +1 damage on every damaging move (Into the Breach's Alpha Vek). */
   readonly alpha?: boolean;
+  /** Status conditions and their remaining charges (see statuses.ts). */
+  readonly status?: Partial<Record<StatusId, number>>;
+  /** Id of the Pokémon holding this one in a bind (Wrap). Cleared when the bind breaks. */
+  readonly boundBy?: string;
+  /** Player Pokémon: how many of its species' moves it knows (in order). Wild ones know all. */
+  readonly moveSlots?: number;
+  /** Passive talents learned on level-up. */
+  readonly talents?: readonly TalentId[];
   /** Experience points (see xp.ts for levels). */
   readonly xp?: number;
-  /** Already moved this turn. */
+  /** Already moved this turn (no movement left). */
   readonly moved?: boolean;
+  /** Movement points spent this turn (Volt Switch may keep walking after attacking). */
+  readonly stepsUsed?: number;
+  /** Extra movement for this turn only (Chlorophyll, Water Absorb, Dragon Dance). */
+  readonly bonusMove?: number;
+  /** Aqua Ring: the next hostile hit is cancelled entirely. */
+  readonly shielded?: boolean;
+  /** Who raised the shield: earns XP when it blocks a hit. */
+  readonly shieldedBy?: string;
+  /** Acid Armor: takes no damage until its next turn. */
+  readonly invulnerable?: boolean;
+  /** Dragon Dance: +1 damage on its next attack... */
+  readonly charged?: boolean;
+  /** ...and +1 movement on its next turn. */
+  readonly danceMove?: boolean;
+  /** Emergency Exit already used this battle. */
+  readonly exitUsed?: boolean;
+  /** Foes it knocked out this battle (Moxie). */
+  readonly kos?: number;
+  /** Bosses: turns left immune to statuses, after shaking one off. */
+  readonly rage?: number;
   /** Already used a move this turn (a unit cannot move after acting). */
   readonly acted?: boolean;
 }
@@ -47,6 +79,8 @@ export interface GameState {
   readonly structures?: readonly Structure[];
   /** Region the mission takes place in (names its trust: "Kanto Trust"). */
   readonly region?: RegionId;
+  /** Themed boss arena (Golem's cave, Gyarados' pond): changes the layout and the look. */
+  readonly arena?: Arena;
   /** Region trust: every point of damage to a building costs 1. At 0, the run is lost. */
   readonly trust?: number;
   readonly maxTrust?: number;
@@ -58,6 +92,8 @@ export interface GameState {
   readonly spawns?: readonly Spawn[];
   /** Mission schedule: after player turn `turn` ends (0 = opening), announce a spawn emerging `delay` turns later. */
   readonly reinforcements?: readonly Reinforcement[];
+  /** Where the squad may be placed before the battle starts. Defaults to the south-west quarter. */
+  readonly deployZone?: readonly Position[];
   /** Tiles where reinforcements may appear. Defaults to the whole board. */
   readonly spawnZone?: readonly Position[];
   /** Counter for ids of spawned units. */
@@ -90,6 +126,9 @@ export interface Structure {
   readonly pos: Position;
   readonly hp: number;
   readonly maxHp: number;
+  /** Aqua Ring: the next hit is cancelled. */
+  readonly shielded?: boolean;
+  readonly shieldedBy?: string;
 }
 
 /**

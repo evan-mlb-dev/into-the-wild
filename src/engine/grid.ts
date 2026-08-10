@@ -42,7 +42,8 @@ export function structureAt(state: GameState, pos: Position): Structure | undefi
 /** Off the board, solid terrain, or a building (rubble included). */
 export function isSolid(state: GameState, pos: Position): boolean {
   const tile = tileAt(state, pos);
-  return tile === undefined || SOLID_TERRAIN.has(tile.terrain) || structureAt(state, pos) !== undefined;
+  // Destroyed buildings leave rubble that can be walked over.
+  return tile === undefined || SOLID_TERRAIN.has(tile.terrain) || (structureAt(state, pos)?.hp ?? 0) > 0;
 }
 
 export function getUnit(state: GameState, id: string): Unit {
