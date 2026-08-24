@@ -41,9 +41,9 @@ describe('computeDamage', () => {
   });
 
   it('barrier softens special hits only', () => {
-    // Bulbasaur (grass/poison, barrier): Ember is super effective (+1) but the barrier takes 1 off.
-    expect(computeDamage(1, fireSpecial, 'bulbasaur')).toMatchObject({ amount: 1, reducedBy: 'barrier' });
-    expect(computeDamage(1, { type: 'flying', category: 'physical' }, 'bulbasaur')).toMatchObject({ amount: 2, reducedBy: null });
+    // Mewtwo (psychic, barrier): special hits lose 1, physical ones don't.
+    expect(computeDamage(2, fireSpecial, 'mewtwo')).toMatchObject({ amount: 1, reducedBy: 'barrier' });
+    expect(computeDamage(2, { type: 'flying', category: 'physical' }, 'mewtwo')).toMatchObject({ amount: 2, reducedBy: null });
   });
 
   it('never goes below 0', () => {

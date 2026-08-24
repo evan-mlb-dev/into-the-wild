@@ -19,9 +19,23 @@ describe('movement', () => {
     expect(reachableTiles(s, 'a')).toEqual([]);
   });
 
-  it('can wade through water', () => {
+  it('wading costs 2 movement', () => {
     const s = parseMap(['.~.'], [u('a', 0, 0, 2)]);
-    expect(reachableTiles(s, 'a')).toEqual([{ x: 1, y: 0 }, { x: 2, y: 0 }]);
+    expect(reachableTiles(s, 'a')).toEqual([{ x: 1, y: 0 }]);
+    const far = parseMap(['.~.'], [u('a', 0, 0, 3)]);
+    expect(reachableTiles(far, 'a')).toEqual([{ x: 1, y: 0 }, { x: 2, y: 0 }]);
+  });
+
+  it('Water and Flying types cross water at normal cost', () => {
+    for (const species of ['squirtle', 'spearow']) {
+      const s = parseMap(['.~.'], [{ ...u('a', 0, 0, 2), species }]);
+      expect(reachableTiles(s, 'a')).toEqual([{ x: 1, y: 0 }, { x: 2, y: 0 }]);
+    }
+  });
+
+  it('rooted units cannot move', () => {
+    const s = parseMap(['...'], [{ ...u('a', 0, 0, 2), status: { rooted: 1 } }]);
+    expect(reachableTiles(s, 'a')).toEqual([]);
   });
 
   it('paths around obstacles within movement budget', () => {
