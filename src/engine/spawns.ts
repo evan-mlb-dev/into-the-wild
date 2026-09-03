@@ -124,3 +124,21 @@ export function missionOutcome(state: GameState, turnSurvived = false): MissionO
   if (!alive('wild') && !moreComing) return 'victory';
   return null;
 }
+
+/**
+ * When no wild Pokémon is left on the board but more are coming, don't make the player wait:
+ * announced spawns are set to emerge now, or, if none is announced, the next scheduled group is
+ * announced and set to emerge now. Run `advanceSpawns` afterwards to make them appear.
+ */
+export function hurryReinforcements(state: GameState): GameState {
+  if (state.units.some((u) => u.side === 'wild' && u.hp > 0)) return state;
+  if ((state.spawns?.length ?? 0) > 0) return { ...state, spawns: state.spawns!.map((s) => ({ ...s, turnsLeft: 1 })) };
+  const turn = state.turn ?? 0;
+  const future = (state.reinforcements ?? []).filter((r) => r.turn > turn);
+  if (future.length === 0) return state;
+  const next = Math.min(...future.map((r) => r.turn));
+  const batch = future.filter((r) => r.turn === next).map((r) => ({ ...r, turn }));
+  const rest = (state.reinforcements ?? []).filter((r) => r.turn !== next);
+  const announced = announceSpawns({ ...state, reinforcements: batch }).state;
+  return { ...announced, reinforcements: rest, spawns: (announced.spawns ?? []).map((s) => ({ ...s, turnsLeft: 1 })) };
+}

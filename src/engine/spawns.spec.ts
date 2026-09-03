@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { planTurn } from './ai';
 import { getUnit, parseMap } from './grid';
-import { advanceSpawns, announceSpawns, BLOCK_DAMAGE, missionOutcome, nextTurn } from './spawns';
+import { advanceSpawns, announceSpawns, BLOCK_DAMAGE, hurryReinforcements, missionOutcome, nextTurn } from './spawns';
 import type { GameState, Side, Unit } from './types';
 
 const u = (id: string, x: number, y: number, side: Side, hp = 3): Unit => ({
@@ -101,5 +101,35 @@ describe('missionOutcome', () => {
 
   it('counts turns', () => {
     expect(nextTurn(base()).turn).toBe(1);
+  });
+});
+
+describe('hurryReinforcements', () => {
+  it('leaves the schedule alone while wild Pokémon are on the board', () => {
+    const s: GameState = { ...base([u('p', 0, 2, 'player'), u('w', 3, 0, 'wild')]), spawns: [{ id: 'sp', species: 'rattata', pos: { x: 3, y: 1 }, turnsLeft: 2 }] };
+    expect(hurryReinforcements(s)).toBe(s);
+  });
+
+  it('makes announced spawns emerge now when the board is empty', () => {
+    const s: GameState = { ...base(), spawns: [{ id: 'sp', species: 'rattata', pos: { x: 3, y: 0 }, turnsLeft: 2 }] };
+    const { results } = advanceSpawns(hurryReinforcements(s));
+    expect(results[0]?.kind).toBe('emerged');
+  });
+
+  it('pulls the next scheduled group forward when nothing is announced', () => {
+    const s: GameState = {
+      ...base(),
+      turn: 1,
+      spawnZone: [{ x: 3, y: 0 }, { x: 2, y: 0 }],
+      reinforcements: [
+        { turn: 3, species: 'spearow', delay: 1 },
+        { turn: 4, species: 'rattata', delay: 1 },
+      ],
+    };
+    const hurried = hurryReinforcements(s);
+    expect(hurried.reinforcements).toEqual([{ turn: 4, species: 'rattata', delay: 1 }]);
+    const { state, results } = advanceSpawns(hurried);
+    expect(results.map((r) => r.kind)).toEqual(['emerged']);
+    expect(state.units.some((x) => x.species === 'spearow')).toBe(true);
   });
 });
