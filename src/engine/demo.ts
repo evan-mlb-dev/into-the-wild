@@ -1,5 +1,5 @@
 import { parseMap } from './grid';
-import { DEFAULT_SQUAD, memberMaxHp, type BoxEntry } from './pc';
+import { DEFAULT_SQUAD, memberMaxHp, memberMoveSlots, memberMovement, type BoxEntry } from './pc';
 import { speciesOf } from './species';
 import type { GameState, Unit } from './types';
 
@@ -20,12 +20,19 @@ export function createDemoState(squad: readonly BoxEntry[] = DEFAULT_SQUAD): Gam
       '.H..~~..',
       '....~~H.',
       '........',
-      '.""...M.',
+      '.""....M',
       '.""..H..',
       '...H....',
     ],
     [
-      ...squad.slice(0, slots.length).map((m, i) => unit({ id: `p${i + 1}`, species: m.species, side: 'player', pos: slots[i]!, xp: m.xp })),
+      ...squad.slice(0, slots.length).map((m, i) => ({
+        ...unit({ id: `p${i + 1}`, species: m.species, side: 'player', pos: slots[i]!, xp: m.xp }),
+        maxHp: memberMaxHp(m),
+        hp: memberMaxHp(m),
+        movement: memberMovement(m),
+        moveSlots: memberMoveSlots(m),
+        ...(m.talents?.length ? { talents: m.talents } : {}),
+      })),
       unit({ id: 'w1', species: 'geodude', side: 'wild', pos: { x: 6, y: 1 } }),
       unit({ id: 'w2', species: 'spearow', side: 'wild', pos: { x: 1, y: 0 } }),
     ],
@@ -34,7 +41,8 @@ export function createDemoState(squad: readonly BoxEntry[] = DEFAULT_SQUAD): Gam
   const spawnZone = [
     ...Array.from({ length: 8 }, (_, x) => ({ x, y: 0 })),
     ...Array.from({ length: 8 }, (_, x) => ({ x, y: 1 })),
-    ...Array.from({ length: 6 }, (_, i) => ({ x: 7, y: i + 2 })),
+    { x: 7, y: 2 },
+    { x: 7, y: 3 },
   ];
   return {
     ...state,

@@ -21,11 +21,12 @@ describe('structures', () => {
     expect(s.tiles.every((t) => t.terrain === 'plain')).toBe(true);
   });
 
-  it('block movement, even as rubble', () => {
+  it('block movement while standing; rubble can be walked over', () => {
     const s = parseMap(['.H..'], [u('a', 'test', 0, 0, 'player')]);
     expect(reachableTiles(s, 'a')).toEqual([]);
     const rubble = { ...s, structures: s.structures!.map((b) => ({ ...b, hp: 0 })) };
-    expect(isSolid(rubble, { x: 1, y: 0 })).toBe(true);
+    expect(isSolid(rubble, { x: 1, y: 0 })).toBe(false);
+    expect(reachableTiles(rubble, 'a')).toContainEqual({ x: 1, y: 0 });
   });
 
   it('take direct hits and cost trust', () => {
@@ -51,10 +52,14 @@ describe('structures', () => {
     expect(state.trust).toBe(4);
   });
 
-  it('are the favourite target of wild Pokémon', () => {
-    // Spearow can peck the house or the Charmander: it goes for the house.
+  it('ranged Pokémon shell the village, close-range ones hunt the squad', () => {
+    // Geodude (artillery) can lob at the house or at Machop: it picks the house.
+    const lob = withTrust(parseMap(['......'], [u('geo', 'geodude', 0, 0, 'wild', 0), u('p', 'machop', 2, 0, 'player')]));
+    const shelled = { ...lob, structures: [{ id: 's1', kind: 'house' as const, pos: { x: 3, y: 0 }, hp: 1, maxHp: 1 }] };
+    const geoIntent = planTurn(shelled, 'wild').state.intents?.[0];
+    expect(geoIntent && geoIntent.offset.x + 0).toBe(3);
+    // Spearow (skirmisher) can peck the house or the Charmander: it goes for the Pokémon.
     const s = withTrust(parseMap(['H..'], [u('sp', 'spearow', 1, 0, 'wild', 0), u('p', 'charmander', 2, 0, 'player')]));
-    const { state } = planTurn(s, 'wild');
-    expect(state.intents?.[0]?.offset).toEqual({ x: -1, y: 0 });
+    expect(planTurn(s, 'wild').state.intents?.[0]?.offset).toEqual({ x: 1, y: 0 });
   });
 });
