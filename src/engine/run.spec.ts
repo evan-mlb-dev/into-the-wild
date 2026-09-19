@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { generateMission } from './mapgen';
 import {
   applyBattle,
+  chooseStarters,
+  recruitPool,
   availableNodes,
   BOSS_FLOORS,
   createRun,
@@ -18,7 +20,7 @@ import {
   type RunState,
 } from './run';
 import { regionOf } from './regions';
-import { RECRUITABLE_SPECIES, speciesOf } from './species';
+import { speciesOf } from './species';
 
 const SEEDS = Array.from({ length: 60 }, (_, i) => i * 97 + 3);
 
@@ -62,9 +64,9 @@ describe('generateRunMap', () => {
 describe('run flow', () => {
   const run = createRun(7);
 
-  it('starts on the first floor with a 4-Pokémon PC', () => {
+  it('starts on the first floor with a 6-Pokémon PC covering four archetypes', () => {
     expect(availableNodes(run)).toEqual(run.map.floors[0]);
-    expect(run.pc).toHaveLength(4);
+    expect(run.pc.map((p) => p.species)).toEqual(['machop', 'charmander', 'squirtle', 'bulbasaur', 'pikachu', 'cubone']);
   });
 
   it('only lets the player move along the map edges', () => {
@@ -103,13 +105,26 @@ describe('run flow', () => {
     const { run: after, money, offers } = applyBattle(run, node, final, true);
     expect(money).toBeGreaterThan(0);
     expect(after.money).toBe(run.money + money);
-    expect(after.trust).toBe(3);
+    // Every building still stands: a clean win gives 1 trust back.
+    expect(after.trust).toBe(4);
     expect(after.pc.find((p) => p.species === run.pc[0]!.species)?.xp).toBe(12);
-    // Boss reward: up to 3 partners not yet in the PC.
-    const pool = RECRUITABLE_SPECIES.filter((sp) => !run.pc.some((p) => p.species === sp));
-    expect(offers).toHaveLength(Math.min(3, pool.length));
+    const ruined = { ...final, structures: final.structures!.map((b, i) => (i === 0 ? { ...b, hp: 0 } : b)) };
+    expect(applyBattle(run, node, ruined, true).run.trust).toBe(3);
+    // Boss reward: a single partner not yet in the PC.
+    expect(offers).toHaveLength(1);
     expect(offers.every((s) => !run.pc.some((p) => p.species === s))).toBe(true);
     expect(recruit(after, offers[0]!).pc).toHaveLength(run.pc.length + 1);
+  });
+
+  it('knocked-out Pokémon are gone for good', () => {
+    const node = run.map.floors[0]![0]!;
+    const mission = generateMission(node.seed, run.pc.slice(0, 3));
+    const lost = mission.units.find((u) => u.side === 'player')!;
+    const final = { ...mission, units: mission.units.map((u) => (u.id === lost.id ? { ...u, hp: 0 } : u.side === 'wild' ? { ...u, hp: 0 } : u)) };
+    const result = applyBattle(run, node, final, true);
+    expect(result.fainted).toEqual([lost.species]);
+    expect(result.run.pc.some((p) => p.species === lost.species)).toBe(false);
+    expect(result.run.pc).toHaveLength(run.pc.length - 1);
   });
 
   it('a defeat or running out of trust ends the run; the legendary wins it', () => {
@@ -127,5 +142,23 @@ describe('run flow', () => {
       expect(availableNodes(jumped).every((n) => n.floor === f)).toBe(true);
       expect(availableNodes(jumped).length).toBeGreaterThan(0);
     }
+  });
+});
+
+describe('starters and recruits', () => {
+  it('the first squad is the whole team; the others stay behind', () => {
+    const run = createRun(5);
+    const started = chooseStarters(run, ['machop', 'squirtle', 'cubone']);
+    expect(started.pc.map((p) => p.species)).toEqual(['machop', 'squirtle', 'cubone']);
+    // Only once per run.
+    expect(chooseStarters(started, ['machop'])).toBe(started);
+    // Those left behind can be met again.
+    expect(recruitPool(started)).toContain('bulbasaur');
+  });
+
+  it('never offers a species whose line is already in the PC', () => {
+    const run = { ...createRun(5), pc: [{ species: 'wartortle', xp: 30 }] };
+    expect(recruitPool(run)).not.toContain('squirtle');
+    expect(recruit(run, 'squirtle')).toBe(run);
   });
 });

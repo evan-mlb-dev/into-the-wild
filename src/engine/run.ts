@@ -2,7 +2,7 @@ import { createRng } from './mapgen';
 import type { MissionOptions } from './mapgen';
 import type { BoxEntry } from './pc';
 import { DEFAULT_REGION, regionOf, type RegionId } from './regions';
-import { RECRUITABLE_SPECIES } from './species';
+import { baseForm, RECRUITABLE_SPECIES } from './species';
 import type { GameState } from './types';
 
 /**
@@ -11,7 +11,7 @@ import type { GameState } from './types';
  * and a legendary waits at the end. Difficulty grows with every floor.
  */
 
-export type NodeKind = 'battle' | 'elite' | 'event' | 'shop' | 'rest' | 'boss' | 'legendary';
+export type NodeKind = 'battle' | 'elite' | 'event' | 'shop' | 'rest' | 'tutor' | 'boss' | 'legendary';
 
 export interface RunNode {
   readonly id: string;
@@ -44,12 +44,17 @@ export interface RunState {
   readonly maxTrust: number;
   /** Pokémon available to build a squad. */
   readonly pc: readonly BoxEntry[];
+  /** The starting three have been picked: the rest of the starting box stayed behind. */
+  readonly startersChosen?: boolean;
   /** Shop items already bought, per node. */
   readonly bought: Readonly<Record<string, readonly string[]>>;
   readonly status: 'active' | 'won' | 'lost';
 }
 
 export const FLOORS = 11;
+export const MAX_TRUST = 7;
+/** Trust regained after a victory that left every building standing. */
+export const CLEAN_WIN_TRUST = 1;
 export const MAP_COLUMNS = 7;
 /** Floor index -> which of the region's bosses guards it. The legendary waits on the last floor. */
 export const BOSS_FLOORS: Readonly<Record<number, number>> = { 4: 0, 8: 1 };
@@ -59,9 +64,13 @@ const PATHS = 4;
 
 export const START_PC: readonly BoxEntry[] = [
   { species: 'machop', xp: 0 },
+  // A second brawler to choose from at the start.
+  { species: 'charmander', xp: 0 },
   { species: 'squirtle', xp: 0 },
   { species: 'bulbasaur', xp: 0 },
   { species: 'pikachu', xp: 0 },
+  // An artillery Pokémon, so every starting squad can lob over obstacles.
+  { species: 'cubone', xp: 0 },
 ];
 
 const isSingleNodeFloor = (floor: number) => floor in BOSS_FLOORS || floor === LEGENDARY_FLOOR;
@@ -70,14 +79,15 @@ const isSingleNodeFloor = (floor: number) => floor in BOSS_FLOORS || floor === L
 function pickKind(rng: ReturnType<typeof createRng>, floor: number, parentKinds: readonly NodeKind[]): NodeKind {
   if (floor === 0) return 'battle';
   // Last stop before a boss or the legendary: prepare.
-  if (isSingleNodeFloor(floor + 1) && rng.chance(0.6)) return rng.chance(0.6) ? 'rest' : 'shop';
-  if (floor === LEGENDARY_FLOOR - 1) return rng.pick(['rest', 'shop'] as const);
+  if (isSingleNodeFloor(floor + 1) && rng.chance(0.6)) return rng.chance(0.6) ? 'rest' : rng.pick(['shop', 'tutor'] as const);
+  if (floor === LEGENDARY_FLOOR - 1) return rng.pick(['rest', 'shop', 'tutor'] as const);
   const weights: [NodeKind, number][] = [
     ['battle', 45],
     ['event', 22],
     ['elite', floor >= 2 ? 13 : 0],
-    ['shop', 10],
+    ['shop', 6],
     ['rest', 10],
+    ['tutor', 11],
   ];
   for (let tries = 0; tries < 10; tries++) {
     let roll = rng.next() * weights.reduce((t, [, w]) => t + w, 0);
@@ -162,8 +172,9 @@ export function createRun(seed: number, region: RegionId = DEFAULT_REGION): RunS
     currentId: null,
     visited: [],
     money: 100,
-    trust: 5,
-    maxTrust: 7,
+    // The region starts trusting you fully.
+    trust: MAX_TRUST,
+    maxTrust: MAX_TRUST,
     pc: START_PC,
     bought: {},
     status: 'active',
@@ -224,15 +235,17 @@ export function battleMoney(node: RunNode): number {
 /** Species offered to join the PC after a battle (none for most normal battles). */
 export function recruitOffers(run: RunState, node: RunNode): string[] {
   const rng = createRng(node.seed + 4242);
-  const count = node.kind === 'boss' ? 3 : node.kind === 'elite' ? 2 : rng.chance(0.3) ? 1 : 0;
-  const pool = RECRUITABLE_SPECIES.filter((s) => !run.pc.some((p) => p.species === s));
-  return rng.shuffle(pool).slice(0, count);
+  // Recruits are rare: one after a boss, sometimes after an elite, almost never otherwise.
+  const count = node.kind === 'boss' ? 1 : node.kind === 'elite' ? (rng.chance(0.35) ? 1 : 0) : rng.chance(0.05) ? 1 : 0;
+  return rng.shuffle(recruitPool(run)).slice(0, count);
 }
 
 export interface BattleResult {
   readonly run: RunState;
   readonly money: number;
   readonly offers: readonly string[];
+  /** Squad members knocked out in the battle: they are gone for good. */
+  readonly fainted: readonly string[];
 }
 
 /**
@@ -240,18 +253,41 @@ export interface BattleResult {
  * earned, money is paid on victory. A defeat ends the run; beating the legendary wins it.
  */
 export function applyBattle(run: RunState, node: RunNode, final: GameState, won: boolean): BattleResult {
-  const xpBySpecies = new Map(final.units.filter((u) => u.side === 'player').map((u) => [u.species, u.xp ?? 0]));
-  const pc = run.pc.map((p) => (xpBySpecies.has(p.species) ? { ...p, xp: xpBySpecies.get(p.species)! } : p));
-  const trust = Math.max(0, final.trust ?? run.trust);
-  if (!won || trust <= 0) return { run: { ...run, pc, trust, status: 'lost' }, money: 0, offers: [] };
+  const squad = final.units.filter((u) => u.side === 'player');
+  const xpBySpecies = new Map(squad.map((u) => [u.species, u.xp ?? 0]));
+  // Permadeath: a Pokémon knocked out in battle leaves the PC for good.
+  const fainted = squad.filter((u) => u.hp <= 0).map((u) => u.species);
+  const pc = run.pc
+    .filter((p) => !fainted.includes(p.species))
+    .map((p) => (xpBySpecies.has(p.species) ? { ...p, xp: xpBySpecies.get(p.species)! } : p));
+  const left = Math.max(0, final.trust ?? run.trust);
+  if (!won || left <= 0 || pc.length === 0) return { run: { ...run, pc, trust: left, status: 'lost' }, money: 0, offers: [], fainted };
+  // A clean victory (no building destroyed) reassures the villagers.
+  const clean = (final.structures ?? []).every((b) => b.hp > 0);
+  const trust = clean ? Math.min(run.maxTrust, left + CLEAN_WIN_TRUST) : left;
   const money = battleMoney(node);
   const status = node.kind === 'legendary' ? 'won' : 'active';
   const next = { ...run, pc, trust, money: run.money + money, status } as RunState;
-  return { run: next, money, offers: status === 'won' ? [] : recruitOffers(run, node) };
+  return { run: next, money, offers: status === 'won' ? [] : recruitOffers(next, node), fainted };
+}
+
+/** True if the PC already holds this species or another stage of its line (Squirtle, Wartortle...). */
+export const ownsFamily = (run: Pick<RunState, 'pc'>, species: string) => run.pc.some((p) => baseForm(p.species) === baseForm(species));
+
+/** Recruitable species whose line is not in the PC yet. */
+export const recruitPool = (run: Pick<RunState, 'pc'>) => RECRUITABLE_SPECIES.filter((s) => !ownsFamily(run, s));
+
+/**
+ * The first squad of a run is the whole team: the other starters stay behind
+ * (they may still be met and recruited later on the route).
+ */
+export function chooseStarters(run: RunState, species: readonly string[]): RunState {
+  if (run.startersChosen) return run;
+  return { ...run, pc: run.pc.filter((p) => species.includes(p.species)), startersChosen: true };
 }
 
 export function recruit(run: RunState, species: string): RunState {
-  if (run.pc.some((p) => p.species === species)) return run;
+  if (ownsFamily(run, species)) return run;
   return { ...run, pc: [...run.pc, { species, xp: 0 }] };
 }
 

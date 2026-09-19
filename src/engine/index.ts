@@ -19,3 +19,7 @@ export * from './matchup';
 export * from './run';
 export * from './encounters';
 export * from './regions';
+export * from './deploy';
+export * from './statuses';
+export * from './talents';
+export * from './levelup';

@@ -1,6 +1,8 @@
 import { createRng } from './mapgen';
 import { levelOf } from './xp';
-import { recruit, type RunNode, type RunState } from './run';
+import { ownsFamily, recruit, recruitPool, type RunNode, type RunState } from './run';
+import { learnMove, nextMove } from './levelup';
+import { MOVES, type MoveId } from './moves';
 import { trustLabel } from './regions';
 import { RECRUITABLE_SPECIES, speciesOf } from './species';
 
@@ -17,6 +19,14 @@ export interface Choice {
   readonly cost?: number;
   /** Species shown next to the choice (recruits). */
   readonly species?: string;
+  /** The choice needs a PC Pokémon picked first (Rare Candy): `apply` is then never called directly. */
+  readonly target?: {
+    readonly prompt: string;
+    readonly options: readonly string[];
+    /** Line under each option (default: level and XP). */
+    readonly detail?: (species: string) => string;
+    readonly apply: (run: RunState, species: string) => { run: RunState; message: string; again?: boolean };
+  };
   readonly enabled: boolean;
   /** Applies the choice. `again`: the encounter stays open (shops). */
   readonly apply: (run: RunState) => { run: RunState; message: string; again?: boolean };
@@ -35,7 +45,7 @@ const CANDY_XP = 10;
 const addTrust = (run: RunState, n: number): RunState => ({ ...run, trust: Math.max(0, Math.min(run.maxTrust, run.trust + n)) });
 const addMoney = (run: RunState, n: number): RunState => ({ ...run, money: Math.max(0, run.money + n) });
 const addXpAll = (run: RunState, n: number): RunState => ({ ...run, pc: run.pc.map((p) => ({ ...p, xp: p.xp + n })) });
-const notInPc = (run: RunState) => RECRUITABLE_SPECIES.filter((s) => !run.pc.some((p) => p.species === s));
+const notInPc = recruitPool;
 
 const leave: Choice = { id: 'leave', label: 'Leave', enabled: true, apply: (run) => ({ run, message: 'You move on.' }) };
 
@@ -48,9 +58,9 @@ function buy(run: RunState, node: RunNode, item: string, cost: number, effect: (
 export function shopEncounter(run: RunState, node: RunNode): Encounter {
   const rng = createRng(node.seed + 77);
   const priceScale = 1 + node.floor * 0.08;
-  const recruits = rng.shuffle(notInPc(run)).slice(0, 2);
+  // A single Pokémon for sale, and a pricey one.
+  const recruits = rng.shuffle(notInPc(run)).slice(0, 1);
   const sold = run.bought[node.id] ?? [];
-  const lowest = [...run.pc].sort((a, b) => a.xp - b.xp)[0];
   const item = (id: string, label: string, detail: string, cost: number, effect: (r: RunState) => RunState, species?: string): Choice => ({
     id,
     label,
@@ -65,15 +75,88 @@ export function shopEncounter(run: RunState, node: RunNode): Encounter {
     text: 'The local shopkeeper offers supplies, and a couple of Pokémon looking for a trainer.',
     choices: [
       ...recruits.map((s) =>
-        item(`recruit-${s}`, `Recruit ${speciesOf(s).name}`, 'Joins your PC', Math.round(90 * priceScale), (r) => recruit(r, s), s),
+        item(`recruit-${s}`, `Recruit ${speciesOf(s).name}`, 'Joins your PC', Math.round(160 * priceScale), (r) => recruit(r, s), s),
       ),
+      ...tutorItems(run, rng, priceScale, item),
       item('trust', 'Repair the village', `+1 ${trustLabel(run.region)}`, Math.round(50 * priceScale), (r) => addTrust(r, 1)),
-      ...(lowest
-        ? [item('candy', 'Rare Candy', `+${CANDY_XP} XP to ${speciesOf(lowest.species).name}`, Math.round(60 * priceScale), (r) => ({
-            ...r,
-            pc: r.pc.map((p) => (p.species === lowest.species ? { ...p, xp: p.xp + CANDY_XP } : p)),
-          }))]
-        : []),
+      ...(run.pc.length ? [candyItem(run, item('candy', 'Rare Candy', `+${CANDY_XP} XP to the Pokémon of your choice`, Math.round(60 * priceScale), (r) => r))] : []),
+      leave,
+    ],
+  };
+}
+
+/** Rare Candy: bought for one PC Pokémon, picked after clicking. */
+function candyItem(run: RunState, base: Choice): Choice {
+  return {
+    ...base,
+    target: {
+      prompt: 'Give the Rare Candy to which Pokémon?',
+      options: run.pc.map((p) => p.species),
+      apply: (r, species) => {
+        const { run: paid } = base.apply(r);
+        return {
+          run: { ...paid, pc: paid.pc.map((p) => (p.species === species ? { ...p, xp: p.xp + CANDY_XP } : p)) },
+          message: `${speciesOf(species).name} ate the Rare Candy. +${CANDY_XP} XP.`,
+          again: true,
+        };
+      },
+    },
+  };
+}
+
+/** Move Tutor: teaches the next locked move to a PC Pokémon still missing some. */
+function tutorItems(
+  run: RunState,
+  rng: ReturnType<typeof createRng>,
+  priceScale: number,
+  item: (id: string, label: string, detail: string, cost: number, effect: (r: RunState) => RunState, species?: string) => Choice,
+): Choice[] {
+  const students = run.pc.filter((p) => nextMove(p));
+  if (!students.length) return [];
+  const p = rng.pick(students);
+  const move = MOVES[nextMove(p) as MoveId];
+  return [item(`tutor-${p.species}`, `Move Tutor: ${move.name}`, `${speciesOf(p.species).name} learns ${move.name}`, Math.round(70 * priceScale), (r) => learnMove(r, p.species), p.species)];
+}
+
+/** Price of one lesson at the Move Tutor, growing along the route. */
+export const tutorPrice = (floor: number) => Math.round(60 * (1 + floor * 0.08));
+
+/**
+ * Move Tutor: pay to have any Pokémon of the PC learn its next move. As many lessons as the
+ * player can afford: the tutor stays open after each one.
+ */
+export function tutorEncounter(run: RunState, floor = 0): Encounter {
+  const cost = tutorPrice(floor);
+  const students = run.pc.filter((p) => nextMove(p)).map((p) => p.species);
+  const moveName = (species: string) => {
+    const entry = run.pc.find((p) => p.species === species);
+    const id = entry && nextMove(entry);
+    return id ? MOVES[id as MoveId].name : '';
+  };
+  return {
+    title: 'Move Tutor',
+    text: students.length
+      ? 'An old master of the moves teaches new techniques, for a fee. As many lessons as you can pay for.'
+      : 'An old master of the moves smiles: your Pokémon already know everything he could teach.',
+    choices: [
+      {
+        id: 'teach',
+        label: 'Learn a move',
+        detail: 'Pick a Pokémon',
+        cost,
+        enabled: students.length > 0 && run.money >= cost,
+        apply: (r) => ({ run: r, message: '' }),
+        target: {
+          prompt: 'Which Pokémon should learn a new move?',
+          options: students,
+          detail: (species) => `Learns ${moveName(species)}`,
+          apply: (r, species) => ({
+            run: learnMove(addMoney(r, -cost), species),
+            message: `${speciesOf(species).name} learned ${moveName(species)}! (-₽${cost})`,
+            again: true,
+          }),
+        },
+      },
       leave,
     ],
   };
@@ -113,7 +196,7 @@ const EVENTS: readonly EventBuilder[] = [
       text: `A wild ${speciesOf(s).name} has been following you since the last village. It looks at you hopefully.`,
       species: s,
       choices: [
-        { id: 'take', label: `Take ${speciesOf(s).name} in`, detail: 'Joins your PC', species: s, enabled: !run.pc.some((p) => p.species === s), apply: (r) => ({ run: recruit(r, s), message: `${speciesOf(s).name} joined your PC!` }) },
+        { id: 'take', label: `Take ${speciesOf(s).name} in`, detail: 'Joins your PC', species: s, enabled: !ownsFamily(run, s), apply: (r) => ({ run: recruit(r, s), message: `${speciesOf(s).name} joined your PC!` }) },
         { id: 'return', label: 'Bring it back to the village', detail: `+1 ${trustLabel(run.region)}`, enabled: true, apply: (r) => ({ run: addTrust(r, 1), message: `The villagers thank you. +1 ${trustLabel(r.region)}.` }) },
       ],
     };
@@ -169,11 +252,12 @@ export function eventEncounter(run: RunState, node: RunNode): Encounter {
 }
 
 /** Post-battle screen: money is already paid; pick an optional recruit. */
-export function rewardEncounter(money: number, offers: readonly string[], node: RunNode): Encounter {
+export function rewardEncounter(money: number, offers: readonly string[], node: RunNode, fainted: readonly string[] = []): Encounter {
   const what = node.kind === 'boss' ? 'boss' : node.kind === 'elite' ? 'elite battle' : 'battle';
+  const lost = fainted.length ? ` ${fainted.map((s) => speciesOf(s).name).join(' and ')} fainted and will not come back.` : '';
   return {
     title: 'Victory!',
-    text: `You won the ${what}: +${money} ₽.${offers.length ? ' Some wild Pokémon want to join you.' : ''}`,
+    text: `You won the ${what}: +${money} ₽.${lost}${offers.length ? ' Some Pokémon want to join you.' : ''}`,
     choices: [
       ...offers.map((s) => ({
         id: `recruit-${s}`,
@@ -196,6 +280,8 @@ export function encounterFor(run: RunState, node: RunNode): Encounter | null {
       return shopEncounter(run, node);
     case 'rest':
       return restEncounter(run);
+    case 'tutor':
+      return tutorEncounter(run, node.floor);
     default:
       return null;
   }

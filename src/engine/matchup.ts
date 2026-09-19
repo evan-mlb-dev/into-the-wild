@@ -1,5 +1,5 @@
 import { computeDamage } from './damage';
-import { movesOf } from './moves';
+import { knownMoves } from './moves';
 
 /** How well a species' damaging moves fare against another species, for the team preview. */
 export type MatchupRating = 'strong' | 'neutral' | 'weak' | 'none';
@@ -10,8 +10,8 @@ export interface Matchup {
   readonly bestDamage: number;
 }
 
-export function matchup(attacker: string, defender: string): Matchup {
-  const hits = movesOf(attacker)
+export function matchup(attacker: string, defender: string, moveSlots?: number): Matchup {
+  const hits = knownMoves({ species: attacker, ...(moveSlots === undefined ? {} : { moveSlots }) })
     .filter((m) => m.damage > 0)
     .map((m) => ({ base: m.damage, ...computeDamage(m.damage, { type: m.type, category: m.category }, defender) }));
   if (hits.length === 0) return { rating: 'none', bestDamage: 0 };
