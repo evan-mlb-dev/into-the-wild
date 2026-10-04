@@ -118,6 +118,39 @@ const stone: TopStyle = {
   },
 };
 
+/** Cave floor: dark packed earth with pebbles and the odd crystal glint. */
+const caveFloor: TopStyle = {
+  base: [0x5b5450, 0x57504b],
+  paint(g, c, rnd) {
+    speckle(g, c, rnd, 0.12, [0x4b4541, 0x6a625c, 0x4f4844]);
+    for (let i = 0; i < 4; i++) {
+      const p = randomPoint(c, rnd, 4);
+      g.fillStyle(0x3e3935).fillRect(p.x, p.y, 2, 1);
+      px(g, p.x, p.y - 1, 0x7a716a);
+    }
+    if (rnd.frac() < 0.2) {
+      const p = randomPoint(c, rnd, 6);
+      px(g, p.x, p.y, 0x9fd8ff);
+      px(g, p.x, p.y - 1, 0xd8f0ff);
+    }
+  },
+};
+
+/** Pond water: the usual ripples, plus lily pads. */
+const pondWater: TopStyle = {
+  base: [0x3a78a8, 0x3673a2],
+  paint(g, c, rnd) {
+    water.paint(g, c, rnd);
+    if (rnd.frac() < 0.45) {
+      const p = randomPoint(c, rnd, 8);
+      g.fillStyle(0x4f9a3a).fillEllipse(p.x, p.y, 7, 4);
+      g.fillStyle(0x6fbf4f).fillEllipse(p.x - 1, p.y - 1, 4, 2);
+      g.lineStyle(1, 0x3a78a8).lineBetween(p.x, p.y, p.x + 3, p.y - 1);
+      if (rnd.frac() < 0.4) px(g, p.x + 1, p.y - 2, 0xf2a6c4);
+    }
+  },
+};
+
 const TOP: Record<Terrain, TopStyle> = {
   plain: meadow,
   grass: tallGrass,
@@ -130,6 +163,12 @@ const EARTH: SideStyle = {
   lip: [0x5f8a3c, 0x4e7531],
   face: [0x7a5a3b, 0x634831],
   speckles: [0x5b4129, 0x8a6c4c, 0x947f68],
+};
+
+const CAVE_SIDE: SideStyle = {
+  lip: [0x6a625c, 0x5a534e],
+  face: [0x4a4440, 0x3b3633],
+  speckles: [0x2f2b28, 0x5a534e, 0x645b54],
 };
 
 const WATER_SIDE: SideStyle = {
@@ -217,7 +256,7 @@ function drawBoardShadow(g: Phaser.GameObjects.Graphics, state: GameState, origi
 const BOARD_TEXTURE = 'board';
 
 /** Draws the static board and bakes it into a single image at depth 0. */
-export function drawBoard(scene: Phaser.Scene, state: GameState, origin: IsoOrigin, width: number, height: number): void {
+export function drawBoard(scene: Phaser.Scene, state: GameState, origin: IsoOrigin, width: number, height: number): Phaser.GameObjects.Image {
   const g = scene.make.graphics({}, false);
   drawBoardShadow(g, state, origin);
   const order: Position[] = [];
@@ -232,10 +271,12 @@ export function drawBoard(scene: Phaser.Scene, state: GameState, origin: IsoOrig
     const c = { x: ground.x, y: ground.y + dip };
     // Seeded per tile so the board looks the same on every load.
     const rnd = new Phaser.Math.RandomDataGenerator([`tile-${pos.y * state.width + pos.x}`]);
-    const style = TOP[tile.terrain];
+    // Themed arenas: a cave floor, or a pond with lily pads.
+    const style =
+      state.arena === 'cave' && tile.terrain === 'plain' ? caveFloor : state.arena === 'pond' && tile.terrain === 'water' ? pondWater : TOP[tile.terrain];
 
     // Land sides are drawn full height: next to lowered water, their top part stays visible as a bank.
-    drawSides(g, c, SLAB - dip, tile.terrain === 'water' ? WATER_SIDE : EARTH, rnd);
+    drawSides(g, c, SLAB - dip, tile.terrain === 'water' ? WATER_SIDE : state.arena === 'cave' ? CAVE_SIDE : EARTH, rnd);
     g.fillStyle(style.base[(pos.x + pos.y) % 2]!).fillPoints(toPoints(diamond(c)), true);
     style.paint(g, c, rnd);
     if (dip > 0) drawBankShadow(g, state, pos, c);
@@ -245,5 +286,5 @@ export function drawBoard(scene: Phaser.Scene, state: GameState, origin: IsoOrig
   if (scene.textures.exists(BOARD_TEXTURE)) scene.textures.remove(BOARD_TEXTURE);
   g.generateTexture(BOARD_TEXTURE, width, height);
   g.destroy();
-  scene.add.image(0, 0, BOARD_TEXTURE).setOrigin(0).setDepth(0);
+  return scene.add.image(0, 0, BOARD_TEXTURE).setOrigin(0).setDepth(0);
 }
