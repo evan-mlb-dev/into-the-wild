@@ -1,4 +1,5 @@
 import Phaser from 'phaser';
+import { audio } from '../audio/audio';
 import type { MoveDef, MoveId } from '../engine';
 import { displayName, hex, moveSummary, TYPE_COLORS } from './format';
 import { textStyle } from './text';
@@ -83,7 +84,10 @@ export class MovesPanel extends Phaser.GameObjects.Container {
         button.hovered = false;
         this.refresh();
       });
-      zone.on(Phaser.Input.Events.GAMEOBJECT_POINTER_DOWN, () => this.pick(i));
+      zone.on(Phaser.Input.Events.GAMEOBJECT_POINTER_DOWN, () => {
+        audio.play(enabled ? 'select' : 'deny');
+        this.pick(i);
+      });
     });
     this.desc.setY(HEADER_H + moves.length * (BTN_H + GAP) + 2);
     this.refresh();

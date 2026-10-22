@@ -1,5 +1,6 @@
 import type Phaser from 'phaser';
 import { speciesOf, type MoveDef, type PokeType } from '../engine';
+import { STATUS_STYLE } from './statusStyle';
 import { textStyle } from './text';
 
 export const displayName = (species: string) => speciesOf(species).name;
@@ -31,14 +32,24 @@ const PATTERN_LABEL: Record<MoveDef['pattern'], string> = {
   pull: 'LINE',
   artillery: 'ARC',
   around: 'AROUND',
+  dash: 'CHARGE',
+  leap: 'LEAP',
+  self: 'SELF',
+  cross: '4 LINES',
 };
 
 export const CATEGORY_LABEL: Record<MoveDef['category'], string> = { physical: 'PHYS', special: 'SPEC' };
 
 /** Short stat line such as "SPEC · LINE · 1 DMG · PUSH". */
 export function moveSummary(m: MoveDef): string {
-  const push = m.pattern === 'pull' ? 'PULL' : m.push ? 'PUSH' : '';
-  return [CATEGORY_LABEL[m.category], PATTERN_LABEL[m.pattern], m.damage > 0 ? `${m.damage} DMG` : '', push]
+  const push = m.pattern === 'pull' ? 'PULL' : m.slide ? 'SLIDE' : m.toss ? 'THROW' : m.push ? 'PUSH' : '';
+  const special = m.shield ? 'SHIELD' : m.swap ? 'SWAP' : m.flip ? 'TURN AROUND' : m.chain ? 'CHAIN' : m.terrain === 'water' ? 'FLOOD' : m.terrain === 'rock' ? 'BOULDER' : m.rampage ? 'KO: AGAIN' : m.buff === 'invulnerable' ? 'NO DAMAGE' : m.buff === 'dance' ? '+1 DMG +1 MOVE' : '';
+  const reach = m.range ? `≤${m.range}` : '';
+  const tag = (x: NonNullable<MoveDef['inflict']>) => `${STATUS_STYLE[x.status].short}${x.turns > 1 ? ` ${x.turns}` : ''}`;
+  const status = [m.inflict, m.also].filter((x): x is NonNullable<MoveDef['inflict']> => !!x).map(tag).join(' ');
+  const dmg = m.damage > 0 ? (m.pierce ? `${m.damage}+${m.pierce} DMG` : `${m.damage} DMG`) : '';
+  const recoil = m.recoil ? (m.recoil >= 10 ? 'USER FAINTS' : `RECOIL ${m.recoil}`) : '';
+  return [CATEGORY_LABEL[m.category], [PATTERN_LABEL[m.pattern], reach].filter(Boolean).join(' '), dmg, push, special, status, recoil]
     .filter(Boolean)
     .join(' · ');
 }

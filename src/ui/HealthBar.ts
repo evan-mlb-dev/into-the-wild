@@ -1,4 +1,6 @@
 import Phaser from 'phaser';
+import { STATUS_IDS, type StatusId } from '../engine';
+import { STATUS_STYLE } from './statusStyle';
 
 /**
  * Segmented health bar in the style of Into the Breach: black outline, light frame,
@@ -10,6 +12,8 @@ const OUTLINE = 0x0b0d12;
 const FRAME = 0xdfe4ea;
 const INNER = 0x14171d;
 const FULL = { main: 0x4fc23a, light: 0x9cf07a, dark: 0x2f8a25 };
+/** Buildings use yellow segments. */
+const FULL_YELLOW = { main: 0xf2c94c, light: 0xffe58a, dark: 0xb8902a };
 const EMPTY = { main: 0x4a1d1d, light: 0x5e2828, dark: 0x3a1616 };
 const FLASH = 0xffffff;
 
@@ -27,6 +31,7 @@ export class HealthBar extends Phaser.GameObjects.Graphics {
   private blinkTimer: Phaser.Time.TimerEvent | null = null;
   private preview: { hp: number; on: boolean } | null = null;
   private previewTimer: Phaser.Time.TimerEvent | null = null;
+  private statuses: Partial<Record<StatusId, number>> = {};
   /** Horizontal shake offset, tweened on damage. */
   shake = 0;
 
@@ -38,6 +43,7 @@ export class HealthBar extends Phaser.GameObjects.Graphics {
     private readonly defenses: { armor?: boolean; barrier?: boolean } = {},
     /** Owner on the board: your Pokémon get a Poké Ball and a blue frame, wild ones a red frame. */
     private readonly side?: 'player' | 'wild',
+    private readonly yellow = false,
   ) {
     super(scene);
     this.hp = hp;
@@ -93,6 +99,15 @@ export class HealthBar extends Phaser.GameObjects.Graphics {
     return this;
   }
 
+  /** Status icons right of the bar: one colored gem per active status, with a pip per charge. */
+  setStatuses(statuses: Partial<Record<StatusId, number>> | undefined): this {
+    const next = { ...statuses };
+    if (JSON.stringify(next) === JSON.stringify(this.statuses)) return this;
+    this.statuses = next;
+    this.redraw();
+    return this;
+  }
+
   /** Places the bar's bottom center at (x, y), on whole pixels. */
   follow(x: number, y: number): void {
     this.setPosition(Math.round(x + this.shake), Math.round(y));
@@ -133,7 +148,7 @@ export class HealthBar extends Phaser.GameObjects.Graphics {
         this.fillStyle(FLASH).fillRect(sx, sy, segW, SEG_H);
         continue;
       }
-      const c = i < this.hp || blinking ? FULL : EMPTY;
+      const c = i < this.hp || blinking ? (this.yellow ? FULL_YELLOW : FULL) : EMPTY;
       this.fillStyle(c.main).fillRect(sx, sy, segW, SEG_H);
       this.fillStyle(c.light).fillRect(sx, sy, segW, 1);
       this.fillStyle(c.dark).fillRect(sx, sy + SEG_H - 1, segW, 1);
@@ -141,7 +156,17 @@ export class HealthBar extends Phaser.GameObjects.Graphics {
 
     let ix = x0 + w + 1;
     if (this.defenses.armor) ix = this.drawShield(ix, y0, 0xb7bcc6, 0x6c7280);
-    if (this.defenses.barrier) this.drawShield(ix, y0, 0xb9a3ff, 0x6a52c9);
+    if (this.defenses.barrier) ix = this.drawShield(ix, y0, 0xb9a3ff, 0x6a52c9);
+    for (const id of STATUS_IDS) {
+      const charges = this.statuses[id] ?? 0;
+      if (charges <= 0) continue;
+      // Gem in the status color, with one white pip per remaining charge underneath.
+      this.fillStyle(OUTLINE).fillRect(ix, y0, 7, 7);
+      this.fillStyle(STATUS_STYLE[id].color).fillRect(ix + 1, y0 + 1, 5, 5);
+      this.fillStyle(0xffffff, 0.6).fillRect(ix + 1, y0 + 1, 2, 1);
+      for (let i = 0; i < Math.min(3, charges); i++) this.fillStyle(0xffffff).fillRect(ix + 1 + i * 2, y0 + 8, 1, 1);
+      ix += 8;
+    }
   }
 
   /** 8x8 pixel Poké Ball marking the player's own Pokémon. */

@@ -21,8 +21,8 @@ interface TileText {
 const TERRAIN: Record<Terrain, TileText> = {
   plain: { title: 'Meadow', effect: 'No special effect.', top: 0x8db45c, side: 0x7a5a3b },
   grass: { title: 'Tall Grass', effect: 'No special effect.', top: 0x5a9440, side: 0x7a5a3b },
-  water: { title: 'Water', effect: 'Sunken tile: Pokémon can wade in, half submerged.', top: 0x3f7fb9, side: 0x2f6292 },
-  rock: { title: 'Rock', effect: 'Blocks movement. Pushing a Pokémon into it deals 1 damage.', top: 0x9a948c, side: 0x6d6862 },
+  water: { title: 'Water', effect: 'Costs 2 movement and -1 damage on attacks from it (not for Water and Flying types).', top: 0x3f7fb9, side: 0x2f6292 },
+  rock: { title: 'Mountain', effect: 'Impassable. Pushing a Pokémon into it deals 1 damage.', top: 0x9a948c, side: 0x6d6862 },
   building: { title: 'Building', effect: 'Blocks movement.', top: 0xa9a27f, side: 0x7d775c },
 };
 

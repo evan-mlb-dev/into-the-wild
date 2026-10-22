@@ -1,5 +1,6 @@
 import Phaser from 'phaser';
-import { levelProgress, speciesOf, XP_PER_LEVEL, type Unit } from '../engine';
+import { audio } from '../audio/audio';
+import { levelProgress, speciesOf, type Unit } from '../engine';
 import { portraitKey } from '../render/pmdSprites';
 import { displayName, drawTypeBadge } from './format';
 import { HealthBar } from './HealthBar';
@@ -21,7 +22,7 @@ const XP_W = 4;
 /** Left of the portrait frame and of the text column. */
 const PORTRAIT_X = XP_X + XP_W + 3;
 const TEXT_X = PORTRAIT_X + PORTRAIT + 7;
-const XP_COLORS = { fill: 0xf2c94c, light: 0xffe58a, empty: 0x232a38, flash: 0xffffff };
+const XP_COLORS = { fill: 0x3d8bff, light: 0x9fd0ff, empty: 0x1a2230, flash: 0xffffff };
 
 const COLORS = {
   bg: 0x141a26,
@@ -159,6 +160,7 @@ export class SquadPanel extends Phaser.GameObjects.Container {
       this.drawFrame(u.id, card);
     });
     zone.on(Phaser.Input.Events.GAMEOBJECT_POINTER_DOWN, () => {
+      audio.play(card.ko ? 'deny' : 'select');
       if (!card.ko) onSelect(u.id);
     });
   }
@@ -182,8 +184,9 @@ export class SquadPanel extends Phaser.GameObjects.Container {
   /** Vertical XP gauge filling from the bottom, with one notch per 2 XP. */
   private drawXp(card: Card, flash = false): void {
     const g = card.xpBar;
+    // Same height as the portrait frame, alongside it.
     const top = card.zone.y + 3;
-    const h = ROW_H - 6;
+    const h = PORTRAIT + 4;
     const innerH = h - 2;
     const filled = Math.round(innerH * Phaser.Math.Clamp(card.xpShown.value, 0, 1));
 
@@ -194,7 +197,8 @@ export class SquadPanel extends Phaser.GameObjects.Container {
       g.fillStyle(flash ? XP_COLORS.flash : XP_COLORS.fill).fillRect(XP_X + 1, top + 1 + innerH - filled, XP_W - 2, filled);
       g.fillStyle(flash ? XP_COLORS.flash : XP_COLORS.light).fillRect(XP_X + 1, top + 1 + innerH - filled, 1, filled);
     }
+    // Quarter notches.
     g.fillStyle(COLORS.portraitOutline, 0.7);
-    for (let i = 1; i < XP_PER_LEVEL / 2; i++) g.fillRect(XP_X + 1, top + 1 + Math.round((innerH * i * 2) / XP_PER_LEVEL), XP_W - 2, 1);
+    for (let i = 1; i < 4; i++) g.fillRect(XP_X + 1, top + 1 + Math.round((innerH * i) / 4), XP_W - 2, 1);
   }
 }
