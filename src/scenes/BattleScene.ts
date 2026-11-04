@@ -1,6 +1,13 @@
 import Phaser from 'phaser';
+import { audio } from '../audio/audio';
 import {
   advanceSpawns,
+  endOfTurnStatuses,
+  STATUS_NAMES,
+  hurryReinforcements,
+  canDeploy,
+  deployTiles,
+  deployUnit,
   announceSpawns,
   missionOutcome,
   trustLabel,
@@ -22,9 +29,11 @@ import {
   getUnit,
   isValidTarget,
   lineDirection,
+  OPPOSITE,
+  type Terrain,
   MOVES,
   moveUnit,
-  movesOf,
+  knownMoves,
   reachableTiles,
   resolveMove,
   samePos,
@@ -47,6 +56,9 @@ import {
   type Structure,
   type Unit,
 } from '../engine';
+import { addAmbientLife } from '../render/ambient';
+import { playMoveVfx } from '../render/vfx';
+import { bakeMountainTextures, MOUNTAIN_ORIGIN, mountainTextureKey } from '../render/mountains';
 import { bakeHouseTextures, HOUSE_ORIGIN, houseState, houseTextureKey, houseTop } from '../render/houses';
 import { drawBoard } from '../render/board';
 import {
@@ -59,21 +71,23 @@ import {
   TILE_W,
   type IsoOrigin,
   visibleSurface,
+  WATER_DIP,
   type ScreenPoint,
 } from '../render/iso';
 import { getManifest, playAnim, type PmdAnim } from '../render/pmdSprites';
 import { Button } from '../ui/Button';
-import { TYPE_COLORS } from '../ui/format';
+
 import { HealthBar } from '../ui/HealthBar';
 import { MovesPanel } from '../ui/MovesPanel';
 import { SquadPanel } from '../ui/SquadPanel';
+import { STATUS_STYLE } from '../ui/statusStyle';
 import { textStyle } from '../ui/text';
 import { TileInfo } from '../ui/TileInfo';
 import { TrustMeter } from '../ui/TrustMeter';
 import { TurnBox } from '../ui/TurnBox';
 import { UnitInfo } from '../ui/UnitInfo';
 import type { ChoiceSetup } from './ChoiceScene';
-import { getRun, setRun } from './runStore';
+import { getRun, NODE_LABEL, setRun } from './runStore';
 import { missionFor, type BattleSetup } from './TeamSelectScene';
 
 export const GAME_WIDTH = 640;
@@ -85,8 +99,17 @@ const STEP_MS = 170;
 const SUBMERGE = 6;
 /** Depth of UI drawn above the board and units. */
 const UI_DEPTH = 900;
+/** Objects at this depth or above are the HUD: drawn by the UI camera, at the 640x360 layout scale. */
+const HUD_DEPTH = UI_DEPTH + 10;
+/** Scale of the left-hand squad cards and moves panel. */
+const SQUAD_SCALE = 0.72;
+const MOVES_SCALE = 0.8;
+/** Room kept above the back corner of the board for mountains and Pokémon heads, in layout px. */
+const BOARD_HEADROOM = 30;
 /** Peak height of a lobbed shot's arc, growing with the distance in tiles. */
 const arcHeight = (tiles: number) => 14 + tiles * 7;
+/** Spacing of the danger hatch lines, in px. */
+const HATCH_SPACING = 4;
 /** Wine-red palette for tiles about to take damage. */
 const DANGER = { fill: 0x7b1e34, hatch: 0xb0324e, edge: 0xc4475f, tint: 0xd08090 };
 /** Height above the ground where projectiles fly. */
@@ -100,6 +123,14 @@ interface UnitView {
   readonly barOffset: number;
   readonly shadow: Phaser.GameObjects.Ellipse;
   readonly ripple: Phaser.GameObjects.Ellipse;
+  /** Coils drawn around a Pokémon held by Wrap: back halves behind the sprite, front halves over it. */
+  readonly bindBack: Phaser.GameObjects.Graphics;
+  readonly bindFront: Phaser.GameObjects.Graphics;
+  /** Body height in pixels (ground to head), to place the coils. */
+  readonly bodyHeight: number;
+  bound: boolean;
+  /** Aqua Ring bubble / Acid Armor glow. */
+  readonly aura: Phaser.GameObjects.Graphics;
   readonly species: string;
   facing: Direction;
   inWater: boolean;
@@ -113,8 +144,13 @@ export class BattleScene extends Phaser.Scene {
   private armedMove: MoveId | null = null;
   private hovered: Position | null = null;
   private busy = false;
+  private uiCamera: Phaser.Cameras.Scene2D.Camera | undefined;
   private overlay!: Phaser.GameObjects.Graphics;
   private arrows!: Phaser.GameObjects.Graphics;
+  /** Scrolling hatch over danger tiles, and the tiles it covers. */
+  private hatchG!: Phaser.GameObjects.Graphics;
+  private hatchTiles: ScreenPoint[][] = [];
+  private hatchPhase = 0;
   /** Flat arrows lying on the tiles (pushes, straight shots), under the units. */
   private groundArrows!: Phaser.GameObjects.Graphics;
   private squad!: SquadPanel;
@@ -128,7 +164,8 @@ export class BattleScene extends Phaser.Scene {
   private intentLabels: Phaser.GameObjects.GameObject[] = [];
   /** Enemy aim lines and arcs, drawn above the units since shots travel in the air. */
   private aimG!: Phaser.GameObjects.Graphics;
-  private readonly structureViews = new Map<string, { image: Phaser.GameObjects.Image; bar: HealthBar }>();
+  private readonly structureViews = new Map<string, { image: Phaser.GameObjects.Image; bar: HealthBar; bubble: Phaser.GameObjects.Graphics }>();
+  private boardImage: Phaser.GameObjects.Image | undefined;
   private trust!: TrustMeter;
   /** Trust left after the action being previewed, if it would cost any. */
   private trustPreview: number | null = null;
@@ -144,6 +181,9 @@ export class BattleScene extends Phaser.Scene {
   private team: readonly BoxEntry[] = DEFAULT_SQUAD;
   /** Run node this battle belongs to (absent for quick battles). */
   private node: RunNode | undefined;
+  /** Deployment phase: the squad is placed in its zone before the first enemy turn. */
+  private deploying = false;
+  private endTurnButton!: Button;
   /** Set once the battle is won or lost. */
   private over = false;
 
@@ -156,6 +196,7 @@ export class BattleScene extends Phaser.Scene {
     this.team = data?.squad ?? DEFAULT_SQUAD;
     this.node = data?.node;
     this.state = missionFor(this, data ?? {}, this.team);
+    audio.music(this.node?.kind === 'legendary' ? 'legendary' : this.node?.kind === 'boss' ? 'boss' : 'battle');
     // Scene restarts reuse this instance: reset per-battle fields.
     this.views.clear();
     this.structureViews.clear();
@@ -169,32 +210,61 @@ export class BattleScene extends Phaser.Scene {
     this.previewLabels = [];
     this.intentLabels = [];
     this.lastMove = null;
-    drawBoard(this, this.state, ORIGIN, GAME_WIDTH, GAME_HEIGHT);
+    // A darker backdrop inside Golem's cave.
+    this.cameras.main.setBackgroundColor(this.state.arena === 'cave' ? 0x0e0d0f : 0x1b1f2a);
+    this.boardImage = drawBoard(this, this.state, ORIGIN, GAME_WIDTH, GAME_HEIGHT);
     bakeHouseTextures(this, this.state.structures ?? []);
     for (const b of this.state.structures ?? []) this.spawnStructure(b);
+    addAmbientLife(this, this.state, ORIGIN, 1.6, WATER_DIP);
+    // Impassable mountains, depth-sorted like houses.
+    bakeMountainTextures(this);
+    this.state.tiles.forEach((t, i) => {
+      if (t.terrain !== 'rock') return;
+      const pos = { x: i % this.state.width, y: Math.floor(i / this.state.width) };
+      const p = gridToScreen(ORIGIN, pos);
+      this.add.image(p.x, p.y, mountainTextureKey(i * 7 + pos.y)).setOrigin(MOUNTAIN_ORIGIN.x, MOUNTAIN_ORIGIN.y).setDepth(depthOf(pos, 3));
+    });
     this.overlay = this.add.graphics().setDepth(1);
     this.arrows = this.add.graphics().setDepth(UI_DEPTH - 5);
     this.groundArrows = this.add.graphics().setDepth(3);
     this.intentsG = this.add.graphics().setDepth(2);
+    this.hatchG = this.add.graphics().setDepth(2.5);
+    this.hatchTiles = [];
+    // Danger stripes slide down one pixel at a time, in small jerky steps.
+    this.time.addEvent({
+      delay: 160,
+      loop: true,
+      callback: () => {
+        this.hatchPhase = (this.hatchPhase + 1) % HATCH_SPACING;
+        if (this.hatchTiles.length) this.drawHatch();
+      },
+    });
     this.aimG = this.add.graphics().setDepth(UI_DEPTH - 6);
     for (const u of this.state.units) this.spawnUnit(u);
 
     // Top-left, as in Into the Breach: trust gauge, End Turn + Undo Move, then the squad.
     this.trust = new TrustMeter(this, 8, 4, this.state.trust ?? 0, this.state.maxTrust ?? 0, 152, trustLabel(this.state.region)).setDepth(UI_DEPTH + 10);
     this.trust.setVisible(this.state.maxTrust !== undefined);
-    new Button(this, 8, 27, 98, 22, 'END TURN', () => this.endTurn(), 11).setDepth(UI_DEPTH + 10);
+    // Above the rest of the HUD so its pulsing halo is never covered.
+    this.endTurnButton = new Button(this, 8, 27, 98, 22, 'END TURN', () => this.endTurn(), 11).setDepth(UI_DEPTH + 15);
     this.undoButton = new Button(this, 110, 27, 50, 22, 'UNDO\nMOVE', () => this.undoMove(), 7).setDepth(UI_DEPTH + 10);
     const players = this.state.units.filter((u) => u.side === 'player');
+    // Squad and moves panels are drawn smaller so they stay clear of the zoomed board's left corner.
     this.squad = new SquadPanel(this, 8, 56, players, (id) => {
       if (!this.busy) this.select(id === this.selectedId ? null : id);
-    }).setDepth(UI_DEPTH + 10);
-    this.movesPanel = new MovesPanel(this, 8, 234, (id) => this.arm(id)).setDepth(UI_DEPTH + 10);
+    })
+      .setScale(SQUAD_SCALE)
+      .setDepth(UI_DEPTH + 10);
+    const squadBottom = 56 + (players.length * 58 - 4) * SQUAD_SCALE;
+    this.movesPanel = new MovesPanel(this, 8, Math.round(squadBottom + 6), (id) => this.arm(id))
+      .setScale(MOVES_SCALE)
+      .setDepth(UI_DEPTH + 10);
 
     // Top-right: turns left, random battle, map seed.
     this.turnBox = new TurnBox(this, GAME_WIDTH - 128, 8, 120, 26).setDepth(UI_DEPTH + 10);
     if (!this.node) new Button(this, GAME_WIDTH - 128, 40, 120, 15, 'RANDOM BATTLE', () => this.randomBattle()).setDepth(UI_DEPTH + 10);
     this.add
-      .text(GAME_WIDTH - 8, 58, this.seed === null ? 'DEMO MISSION' : `MAP #${this.seed}`, textStyle(7, '#8a95a8'))
+      .text(GAME_WIDTH - 8, 58, this.node ? `${NODE_LABEL[this.node.kind].toUpperCase()} · FLOOR ${this.node.floor + 1}` : this.seed === null ? 'DEMO MISSION' : `MAP #${this.seed}`, textStyle(7, '#8a95a8'))
       .setOrigin(1, 0)
       .setDepth(UI_DEPTH + 10);
 
@@ -206,28 +276,39 @@ export class BattleScene extends Phaser.Scene {
 
     // The canvas matches the window; the camera zooms the 640x360 scene to fill it, so text
     // (rasterized at high resolution) stays sharp instead of being upscaled as pixels.
+    this.uiCamera = undefined;
     this.fitCamera();
     this.scale.on(Phaser.Scale.Events.RESIZE, () => this.fitCamera());
+    this.routeToCameras();
+    const route = () => this.routeToCameras();
+    this.events.on(Phaser.Scenes.Events.PRE_RENDER, route);
+    this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => this.events.off(Phaser.Scenes.Events.PRE_RENDER, route));
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => this.scale.off(Phaser.Scale.Events.RESIZE));
 
     this.input.mouse?.disableContextMenu();
     this.input.on(Phaser.Input.Events.POINTER_MOVE, (p: Phaser.Input.Pointer) => {
-      this.hovered = pickTile(this.state, ORIGIN, { x: p.worldX, y: p.worldY }) ?? null;
+      this.hovered = pickTile(this.state, ORIGIN, this.boardPoint(p)) ?? null;
       this.drawOverlay();
     });
     this.input.on(Phaser.Input.Events.POINTER_DOWN, (p: Phaser.Input.Pointer, over: Phaser.GameObjects.GameObject[]) => {
       if (p.rightButtonDown()) return this.cancel();
       if (over.length > 0) return; // Click handled by the HUD.
-      const pos = pickTile(this.state, ORIGIN, { x: p.worldX, y: p.worldY });
+      const pos = pickTile(this.state, ORIGIN, this.boardPoint(p));
       if (pos) this.onTileClicked(pos);
     });
     const kb = this.input.keyboard;
     kb?.on('keydown-ONE', () => this.movesPanel.pick(0));
     kb?.on('keydown-TWO', () => this.movesPanel.pick(1));
     kb?.on('keydown-THREE', () => this.movesPanel.pick(2));
+    // AZERTY top row: A Z E R T pick the 1st to 5th move.
+    (['A', 'Z', 'E', 'R', 'T'] as const).forEach((key, i) => kb?.on(`keydown-${key}`, () => !this.over && this.movesPanel.pick(i)));
     kb?.on('keydown-ESC', () => this.cancel());
     kb?.on('keydown-D', () => this.damageHovered());
     kb?.on('keydown-U', () => this.undoMove());
+    // Space ends the turn, but only once none of your Pokémon can still act.
+    kb?.on('keydown-SPACE', () => {
+      if (!this.busy && !this.over && !this.deploying && this.noActionsLeft()) this.endTurn();
+    });
     // R replays the same battle once it is over.
     kb?.on('keydown-R', () => this.over && this.scene.restart({ seed: this.seed, squad: this.team } satisfies BattleSetup));
 
@@ -236,14 +317,46 @@ export class BattleScene extends Phaser.Scene {
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => this.game.events.off('debug:end-battle', onDebugEnd));
 
     // The wild Pokémon make the first move: they close in and telegraph their attacks.
-    void this.enemyPhase(true);
+    // First, as in Into the Breach, the player deploys the squad in its zone.
+    this.startDeployment();
   }
 
+  /**
+   * Two cameras: the main one zooms on the board so its surface fills the window height (the
+   * slab base runs off the bottom edge, as in Into the Breach); the UI camera draws the HUD at
+   * the regular 640x360 layout scale, on top. Objects are routed to one or the other by depth.
+   */
   private fitCamera(): void {
     const { width, height } = this.scale.gameSize;
-    const cam = this.cameras.main;
-    cam.setZoom(Math.min(width / GAME_WIDTH, height / GAME_HEIGHT));
-    cam.centerOn(GAME_WIDTH / 2, GAME_HEIGHT / 2);
+    const fit = Math.min(width / GAME_WIDTH, height / GAME_HEIGHT);
+    const top = ORIGIN.y - BOARD_HEADROOM;
+    const bottom = ORIGIN.y + ((this.state.width + this.state.height) * TILE_H) / 2;
+    const board = this.cameras.main;
+    board.setSize(width, height);
+    board.setZoom(height / (bottom - top));
+    board.centerOn(ORIGIN.x + ((this.state.width - this.state.height) * TILE_W) / 4, (top + bottom) / 2);
+    // Reused across scene restarts (Random Battle, R).
+    this.uiCamera = this.cameras.getCamera('ui') ?? this.cameras.add(0, 0, width, height, false, 'ui');
+    this.uiCamera.setSize(width, height);
+    this.uiCamera.setZoom(fit);
+    this.uiCamera.centerOn(GAME_WIDTH / 2, GAME_HEIGHT / 2);
+  }
+
+  /** Sends HUD objects to the UI camera and everything else to the board camera. */
+  private routeToCameras(): void {
+    const board = this.cameras.main;
+    const ui = this.uiCamera;
+    if (!ui) return;
+    for (const obj of this.children.list) {
+      const depth = (obj as Phaser.GameObjects.GameObject & { depth: number }).depth;
+      obj.cameraFilter = depth >= HUD_DEPTH ? board.id : ui.id;
+    }
+  }
+
+  /** The board's world point under the pointer (the board camera, not the HUD one). */
+  private boardPoint(p: Phaser.Input.Pointer): ScreenPoint {
+    const w = this.cameras.main.getWorldPoint(p.x, p.y);
+    return { x: w.x, y: w.y };
   }
 
   override update(): void {
@@ -265,7 +378,10 @@ export class BattleScene extends Phaser.Scene {
     const ripple = this.add.ellipse(0, -SUBMERGE + 1, TILE_W * 0.42, TILE_H * 0.32).setStrokeStyle(1, 0xd6ecfa, 0.8);
     // Alphas are a bit bigger, as in Into the Breach.
     const sprite = this.add.sprite(0, 0, '__DEFAULT').setScale(tier === 'legendary' ? 1.5 : tier === 'boss' ? 1.35 : u.alpha ? 1.15 : 1);
-    const container = this.add.container(p.x, p.y, [footing, shadow, ring, sprite, ripple]).setDepth(depthOf(u.pos, 5));
+    const bindBack = this.add.graphics().setVisible(false);
+    const bindFront = this.add.graphics().setVisible(false);
+    const aura = this.add.graphics();
+    const container = this.add.container(p.x, p.y, [footing, shadow, ring, bindBack, sprite, ripple, bindFront, aura]).setDepth(depthOf(u.pos, 5));
     const bar = new HealthBar(this, u.hp, u.maxHp, speciesOf(u.species), u.side).setDepth(UI_DEPTH);
     const anims = getManifest(this, u.species).anims;
     const head = Math.min(anims.Idle?.headY ?? -24, anims.Walk?.headY ?? -24);
@@ -278,6 +394,11 @@ export class BattleScene extends Phaser.Scene {
       barOffset: head - 3,
       shadow,
       ripple,
+      bindBack,
+      bindFront,
+      bodyHeight: -head,
+      bound: false,
+      aura,
       species: u.species,
       facing: u.side === 'player' ? 'up' : 'down',
       inWater: false,
@@ -296,18 +417,26 @@ export class BattleScene extends Phaser.Scene {
       .image(p.x, p.y, houseTextureKey(b, houseState(b)))
       .setOrigin(HOUSE_ORIGIN.x, HOUSE_ORIGIN.y)
       .setDepth(depthOf(b.pos, 3));
-    const bar = new HealthBar(this, b.hp, b.maxHp).setDepth(UI_DEPTH - 1);
+    // Yellow, and only shown when hovering the building or previewing a hit on it.
+    const bar = new HealthBar(this, b.hp, b.maxHp, {}, undefined, true).setDepth(UI_DEPTH - 1);
     bar.follow(p.x, p.y - houseTop(b.kind) - 3);
-    bar.setVisible(b.hp > 0);
-    this.structureViews.set(b.id, { image, bar });
+    bar.setVisible(false);
+    // Aqua Ring bubble, shown while the building is shielded.
+    const bubble = this.add.graphics().setDepth(depthOf(b.pos, 3.5)).setVisible(false);
+    bubble.fillStyle(0x7fd0ff, 0.18).fillEllipse(p.x, p.y - houseTop(b.kind) / 2, TILE_W * 0.85, houseTop(b.kind) + 14);
+    bubble.lineStyle(1.5, 0xbfe8ff, 0.9).strokeEllipse(p.x, p.y - houseTop(b.kind) / 2, TILE_W * 0.85, houseTop(b.kind) + 14);
+    this.structureViews.set(b.id, { image, bar, bubble });
   }
 
   /** A building takes damage: shake, debris, new texture, HP bar and trust meter update. */
   private async hitStructure(structureId: string, hp: number, amount: number): Promise<void> {
+    audio.play('building');
     const view = this.structureViews.get(structureId);
     const b = this.state.structures?.find((x) => x.id === structureId);
     if (!view || !b || amount <= 0) return;
     const p = gridToScreen(ORIGIN, b.pos);
+    // Show the bar while it takes the hit; the overlay hides it again afterwards.
+    view.bar.setVisible(true).setAlpha(1);
     view.bar.setHp(hp);
     this.trust.setValue(this.state.trust ?? 0);
     this.cameras.main.shake(140, 0.005);
@@ -349,6 +478,8 @@ export class BattleScene extends Phaser.Scene {
   }
 
   private animate(view: UnitView, anim: PmdAnim): PmdAnim {
+    // Idle Pokémon breathe slowly; whoever acts moves snappier, which draws the eye to it.
+    view.sprite.anims.timeScale = anim === 'Idle' ? 0.55 : 1.35;
     return playAnim(view.sprite, view.species, anim, view.facing, view.inWater ? SUBMERGE : 0);
   }
 
@@ -356,6 +487,124 @@ export class BattleScene extends Phaser.Scene {
   private animateOnce(view: UnitView, anim: PmdAnim): void {
     if (this.animate(view, anim) === 'Idle') return;
     view.sprite.once(Phaser.Animations.Events.ANIMATION_COMPLETE, () => this.animate(view, 'Idle'));
+  }
+
+  /**
+   * Shows or hides the coils of a bind (Wrap): two purple scaly loops around the body that
+   * squeeze slowly. Front halves cover the sprite, back halves are hidden behind it.
+   */
+  private setBound(unitId: string, bound: boolean): void {
+    const view = this.views.get(unitId);
+    if (!view || view.bound === bound) return;
+    view.bound = bound;
+    this.tweens.killTweensOf([view.bindBack, view.bindFront]);
+    if (!bound) {
+      view.bindBack.setVisible(false).clear();
+      view.bindFront.setVisible(false).clear();
+      return;
+    }
+    const COIL = { dark: 0x3b2150, body: 0x9a62b8, light: 0xd2a6e6, belly: 0xe8d27a };
+    const rx = TILE_W * 0.24;
+    const ry = TILE_H * 0.13;
+    /** Points of an ellipse arc around the body at height `y` (angles: 0 = right, PI/2 = front). */
+    const arc = (y: number, from: number, to: number) => {
+      const pts: Phaser.Math.Vector2[] = [];
+      for (let k = 0; k <= 16; k++) {
+        const a = from + ((to - from) * k) / 16;
+        pts.push(new Phaser.Math.Vector2(Math.cos(a) * rx, y + Math.sin(a) * ry));
+      }
+      return pts;
+    };
+    const back = view.bindBack.clear();
+    const front = view.bindFront.clear();
+    for (const f of [0.18, 0.42]) {
+      const y = -Math.max(6, view.bodyHeight * f);
+      // Back half: darker, mostly hidden by the sprite.
+      back.lineStyle(3, COIL.dark, 0.9).strokePoints(arc(y, Math.PI, Math.PI * 2));
+      // Front half: outline, scaly body, a light ridge on top and belly speckles.
+      front.lineStyle(4, COIL.dark).strokePoints(arc(y, 0, Math.PI));
+      front.lineStyle(2, COIL.body).strokePoints(arc(y, 0.05, Math.PI - 0.05));
+      front.lineStyle(1, COIL.light, 0.9).strokePoints(arc(y - 1, 0.4, Math.PI - 0.4));
+      for (let a = 0.45; a < Math.PI - 0.3; a += 0.45) front.fillStyle(COIL.belly).fillRect(Math.round(Math.cos(a) * rx), Math.round(y + Math.sin(a) * ry), 1, 1);
+    }
+    back.setVisible(true).setScale(1);
+    front.setVisible(true).setScale(1);
+    // Slow squeeze.
+    this.tweens.add({ targets: [view.bindBack, view.bindFront], scaleX: 0.88, duration: 650, yoyo: true, repeat: -1, ease: 'Sine.InOut' });
+  }
+
+  /** Aqua Ring: a light-blue bubble. Acid Armor: a violet liquid sheen. */
+  private drawAura(u: Unit): void {
+    const view = this.views.get(u.id);
+    if (!view) return;
+    const g = view.aura.clear();
+    const h = Math.max(20, view.bodyHeight + 6);
+    if (u.shielded) {
+      g.fillStyle(0x7fd0ff, 0.16).fillEllipse(0, -h / 2 + 2, TILE_W * 0.62, h);
+      g.lineStyle(1.5, 0xbfe8ff, 0.9).strokeEllipse(0, -h / 2 + 2, TILE_W * 0.62, h);
+      g.fillStyle(0xffffff, 0.8).fillCircle(-7, -h + 9, 1.5);
+    }
+    if (u.invulnerable) {
+      g.fillStyle(0xb15bff, 0.22).fillEllipse(0, -h / 2 + 2, TILE_W * 0.55, h - 4);
+      g.lineStyle(1, 0xe3c2ff, 0.8).strokeEllipse(0, -h / 2 + 2, TILE_W * 0.55, h - 4);
+    }
+    if (u.charged) g.lineStyle(1.5, 0x8e6bff, 0.9).strokeEllipse(0, 0, TILE_W * 0.6, TILE_H * 0.55);
+  }
+
+  /** The board changed under a tile (Whirlpool floods it, Rock Slide drops a boulder). */
+  private changeTerrain(at: Position, terrain: Terrain): void {
+    this.boardImage?.destroy();
+    this.boardImage = drawBoard(this, this.state, ORIGIN, GAME_WIDTH, GAME_HEIGHT);
+    if (terrain === 'rock') {
+      const p = gridToScreen(ORIGIN, at);
+      const rock = this.add.image(p.x, p.y, mountainTextureKey(at.x * 7 + at.y)).setOrigin(MOUNTAIN_ORIGIN.x, MOUNTAIN_ORIGIN.y).setDepth(depthOf(at, 3));
+      rock.setY(p.y - 40).setAlpha(0);
+      void this.tween({ targets: rock, y: p.y, alpha: 1, duration: 220, ease: 'Quad.easeIn' }).then(() => this.cameras.main.shake(120, 0.005));
+    }
+    for (const u of this.state.units) {
+      const v = this.views.get(u.id);
+      if (v && u.hp > 0 && samePos(u.pos, at)) {
+        const s = surfaceAt(this.state, ORIGIN, at);
+        v.container.setPosition(s.x, s.y);
+        this.setInWater(v, this.isWater(at));
+      }
+    }
+  }
+
+  /** Moves a unit's view to a new tile: a dash, a jump (leap, toss) or a teleport (swap, Emergency Exit). */
+  private async moveView(view: UnitView, from: Position, to: Position, how: 'dash' | 'leap' | 'swap' | 'teleport' | 'toss'): Promise<void> {
+    const end = surfaceAt(this.state, ORIGIN, to);
+    if (how === 'swap' || how === 'teleport') {
+      audio.play('select');
+      await this.tween({ targets: view.container, alpha: 0, scaleX: 0.3, duration: 140 });
+      view.container.setPosition(end.x, end.y).setDepth(depthOf(to, 5));
+      this.setInWater(view, this.isWater(to));
+      await this.tween({ targets: view.container, alpha: 1, scaleX: 1, duration: 160 });
+      return;
+    }
+    view.container.setDepth(Math.max(depthOf(from, 5), depthOf(to, 5)) + (how === 'dash' ? 0 : 50));
+    if (!this.isWater(to)) this.setInWater(view, false);
+    if (how === 'dash') {
+      await this.tween({ targets: view.container, x: end.x, y: end.y, duration: 160, ease: 'Quad.easeIn' });
+    } else {
+      // An arc: the height follows a parabola along the way.
+      const start = { x: view.container.x, y: view.container.y };
+      const height = how === 'leap' ? 46 : 30;
+      const t = { v: 0 };
+      await this.tween({
+        targets: t,
+        v: 1,
+        duration: how === 'leap' ? 420 : 300,
+        ease: 'Sine.InOut',
+        onUpdate: () => {
+          const k = t.v;
+          view.container.setPosition(start.x + (end.x - start.x) * k, start.y + (end.y - start.y) * k - Math.sin(Math.PI * k) * height);
+        },
+      });
+      this.cameras.main.shake(100, 0.003);
+    }
+    view.container.setDepth(depthOf(to, 5));
+    this.setInWater(view, this.isWater(to));
   }
 
   /** Swaps the ground shadow for a ripple and hides the feet under the surface. */
@@ -372,18 +621,28 @@ export class BattleScene extends Phaser.Scene {
     for (const u of this.state.units) {
       if (u.hp <= 0) continue;
       this.views.get(u.id)?.sprite.setTint(u.acted ? 0x8c8c8c : 0xffffff);
-      if (u.side === 'player') this.squad.setStatus(u.id, u.acted ? 'DONE' : u.moved ? 'MOVED' : '');
+      this.views.get(u.id)?.bar.setStatuses(u.status);
+      this.setBound(u.id, !!u.boundBy);
+      this.drawAura(u);
+      // HP can change outside attacks (Water Absorb at the start of a turn).
+      this.views.get(u.id)?.bar.setHp(u.hp, false);
+      if (u.side === 'player') {
+        this.squad.setHp(u.id, u.hp);
+        this.squad.setStatus(u.id, u.acted ? (reachableTiles(this.state, u.id).length ? 'MOVE' : 'DONE') : u.moved ? 'MOVED' : '');
+      }
     }
+    for (const b of this.state.structures ?? []) this.structureViews.get(b.id)?.bubble.setVisible(!!b.shielded && b.hp > 0);
   }
 
   // ---------------------------------------------------------------- selection & input
 
   private select(id: string | null): void {
+    if (id && id !== this.selectedId) audio.play('select');
     this.selectedId = id;
     this.armedMove = null;
     this.squad.setSelected(id);
     const unit = id ? getUnit(this.state, id) : null;
-    this.movesPanel.show(unit?.species ?? null, unit ? movesOf(unit.species) : [], unit ? canAct(this.state, unit.id) : false);
+    this.movesPanel.show(unit?.species ?? null, unit ? knownMoves(unit) : [], unit ? canAct(this.state, unit.id) && !this.deploying : false);
     this.drawOverlay();
   }
 
@@ -407,6 +666,7 @@ export class BattleScene extends Phaser.Scene {
 
   private onTileClicked(pos: Position): void {
     if (this.busy) return;
+    if (this.deploying) return this.onDeployClick(pos);
     if (this.selectedId && this.armedMove) {
       if (isValidTarget(this.state, this.selectedId, this.armedMove, pos)) {
         void this.runMove(this.selectedId, this.armedMove, pos);
@@ -432,10 +692,91 @@ export class BattleScene extends Phaser.Scene {
     this.scene.start('team', { seed: Math.floor(Math.random() * 1_000_000), squad: this.team } satisfies BattleSetup);
   }
 
+  // ---------------------------------------------------------------- deployment
+
+  private startDeployment(): void {
+    this.deploying = true;
+    this.endTurnButton.setLabel('START BATTLE');
+    this.turnBox.setGoal('Deploy your team');
+    this.drawOverlay();
+    void this.banner('DEPLOY YOUR TEAM', '#6fb7ff');
+  }
+
+  /** Click a squad member to pick it up, then a zone tile to place it (teammates swap). */
+  private onDeployClick(pos: Position): void {
+    const clicked = unitAt(this.state, pos);
+    if (this.selectedId && canDeploy(this.state, this.selectedId, pos) && clicked?.id !== this.selectedId) {
+      const before = this.state;
+      this.state = deployUnit(this.state, this.selectedId, pos);
+      for (const u of this.state.units) {
+        const was = getUnit(before, u.id).pos;
+        if (!samePos(was, u.pos)) this.teleportView(u.id, u.pos);
+      }
+      this.select(null);
+      return;
+    }
+    this.select(clicked?.side === 'player' && clicked.id !== this.selectedId ? clicked.id : null);
+  }
+
+  /** Instantly moves a unit view to a tile with a short fade, for deployment. */
+  private teleportView(unitId: string, pos: Position): void {
+    const view = this.views.get(unitId);
+    if (!view) return;
+    const p = surfaceAt(this.state, ORIGIN, pos);
+    view.container.setPosition(p.x, p.y).setDepth(depthOf(pos, 5)).setAlpha(0);
+    this.setInWater(view, this.isWater(pos));
+    this.tweens.add({ targets: view.container, alpha: 1, duration: 160 });
+  }
+
+  private confirmDeployment(): void {
+    this.deploying = false;
+    this.select(null);
+    this.endTurnButton.setLabel('END TURN');
+    this.updateTurnLabel();
+    // The wild Pokémon make the first move: they close in and telegraph their attacks.
+    void this.enemyPhase(true);
+  }
+
   private endTurn(): void {
+    if (this.deploying && !this.busy) return this.confirmDeployment();
     if (this.busy || this.over) return;
     this.lastMove = null;
-    void this.enemyPhase(false);
+    void this.endPlayerTurn();
+  }
+
+  /** End of the player's turn: your Pokémon's statuses tick (poison, binds), then the enemy phase. */
+  private async endPlayerTurn(): Promise<void> {
+    this.busy = true;
+    this.select(null);
+    await this.playStatusTicks('player');
+    if (this.checkEnd()) return;
+    await this.enemyPhase(false);
+  }
+
+  /** Poison damage and status countdowns for `side`, with labels; KOs fall. */
+  private async playStatusTicks(side: 'player' | 'wild'): Promise<void> {
+    const { state, ticks } = endOfTurnStatuses(this.state, side);
+    this.state = state;
+    for (const t of ticks) {
+      const view = this.views.get(t.unitId);
+      if (!view) continue;
+      if (t.kind === 'damage') {
+        this.hurt(t.unitId, t.hp, 1, [STATUS_STYLE[t.status].short]);
+        if (t.hp <= 0) this.knockOut(t.unitId, view);
+        await this.wait(320);
+      } else {
+        this.floatLabel(view, `${STATUS_STYLE[t.status].short} OVER`, '#c8cdd8');
+      }
+    }
+    this.refreshUnitStates();
+  }
+
+  private floatLabel(view: UnitView, text: string, color: string): void {
+    const label = this.add
+      .text(view.container.x, view.container.y + view.barOffset - 12, text, textStyle(8, color, { fontStyle: 'bold', stroke: '#0b0d12', strokeThickness: 2 }))
+      .setOrigin(0.5, 1)
+      .setDepth(UI_DEPTH + 1);
+    void this.tween({ targets: label, y: label.y - 12, alpha: 0, delay: 300, duration: 450 }).then(() => label.destroy());
   }
 
   /**
@@ -463,6 +804,19 @@ export class BattleScene extends Phaser.Scene {
     }
     if (this.checkEnd()) return;
 
+    // Board cleared but more are coming: bring them in now rather than leave the player idle.
+    const hurried = hurryReinforcements(this.state);
+    if (hurried !== this.state) {
+      const { state: arrived, results: early } = advanceSpawns(hurried);
+      this.state = arrived;
+      for (const r of early) {
+        this.removeSpawnMarker(r.spawn.id);
+        if (r.kind === 'emerged') await this.emerge(getUnit(this.state, r.unitId));
+        else await this.blockSpawn(r.blockerId, r.hp, r.spawn);
+      }
+      if (this.checkEnd()) return;
+    }
+
     // New arrivals for the coming turns, then everyone moves and telegraphs.
     this.state = announceSpawns(this.state).state;
     this.syncSpawnMarkers();
@@ -474,6 +828,13 @@ export class BattleScene extends Phaser.Scene {
         await this.animateWalk(view, getUnit(before, plan.unitId).pos, plan.path);
         this.animate(view, 'Idle');
       }
+      // Instant moves (Wrap) land right away, before the player's turn.
+      if (plan.instant && plan.intent) {
+        this.state = plan.instant.before;
+        await this.playAttack(plan.unitId, plan.intent.moveId as MoveId, getUnit(plan.instant.before, plan.unitId).pos, plan.instant.target, { state: plan.instant.after, events: plan.instant.events, effects: plan.instant.effects });
+        this.refreshUnitStates();
+        continue;
+      }
       const target = plan.intent && intentTarget(planned, plan.intent);
       if (view && target) {
         // Turn to face the telegraphed target.
@@ -481,7 +842,11 @@ export class BattleScene extends Phaser.Scene {
         this.animate(view, 'Idle');
       }
     }
-    this.state = startTurn(nextTurn(planned), 'player');
+    // End of the wild turn: their statuses tick. A Pokémon that faints drops its telegraphed attack.
+    this.state = planned;
+    await this.playStatusTicks('wild');
+    if (this.checkEnd()) return;
+    this.state = startTurn(nextTurn(this.state), 'player');
     this.refreshUnitStates();
     this.updateTurnLabel();
     this.busy = false;
@@ -540,6 +905,7 @@ export class BattleScene extends Phaser.Scene {
 
   /** A wild Pokémon rises out of its spawn tile in a burst of dust. */
   private async emerge(unit: Unit): Promise<void> {
+    audio.play('spawn');
     this.spawnUnit(unit);
     const view = this.views.get(unit.id);
     if (!view) return;
@@ -585,6 +951,7 @@ export class BattleScene extends Phaser.Scene {
     this.select(null);
     this.drawOverlay();
     const color = result === 'VICTORY' ? '#ffe066' : '#ff6a5c';
+    audio.play(result === 'VICTORY' ? 'victory' : 'defeat');
     this.add
       .text(GAME_WIDTH / 2, GAME_HEIGHT / 2 - 10, result, textStyle(28, color, { fontStyle: 'bold', stroke: '#0b0d12', strokeThickness: 5 }))
       .setOrigin(0.5)
@@ -607,10 +974,10 @@ export class BattleScene extends Phaser.Scene {
   private finishRunBattle(won: boolean): void {
     const run = getRun(this);
     if (!run || !this.node) return;
-    const { run: after, money, offers } = applyBattle(run, this.node, this.state, won);
+    const { run: after, money, offers, fainted } = applyBattle(run, this.node, this.state, won);
     setRun(this, after);
     if (after.status !== 'active') this.scene.start('choice', { mode: 'end' } satisfies ChoiceSetup);
-    else this.scene.start('choice', { mode: 'reward', node: this.node, money, offers } satisfies ChoiceSetup);
+    else this.scene.start('choice', { mode: 'reward', node: this.node, money, offers, fainted } satisfies ChoiceSetup);
   }
 
   /** Debug menu: end the battle right now. */
@@ -627,6 +994,7 @@ export class BattleScene extends Phaser.Scene {
 
   /** Big centered phase label that fades in and out. */
   private async banner(text: string, color: string): Promise<void> {
+    audio.play('turn');
     const label = this.add
       .text(GAME_WIDTH / 2, 34, text, textStyle(16, color, { fontStyle: 'bold', stroke: '#0b0d12', strokeThickness: 4 }))
       .setOrigin(0.5)
@@ -677,6 +1045,14 @@ export class BattleScene extends Phaser.Scene {
 
   private refreshUndo(): void {
     this.undoButton?.setEnabled(this.lastMove !== null && !this.busy && !this.over);
+    this.endTurnButton?.setHighlight(!this.busy && !this.over && !this.deploying && this.noActionsLeft());
+  }
+
+  /** True when none of your Pokémon can still move or attack this turn. */
+  private noActionsLeft(): boolean {
+    return this.state.units
+      .filter((u) => u.side === 'player' && u.hp > 0)
+      .every((u) => !canAct(this.state, u.id) && reachableTiles(this.state, u.id).length === 0);
   }
 
   /** Walks a unit view tile by tile along `path` (start tile excluded). */
@@ -693,6 +1069,7 @@ export class BattleScene extends Phaser.Scene {
       this.animate(view, 'Walk');
       // Depth of the front-most of the two tiles while crossing between them.
       view.container.setDepth(Math.max(depthOf(from, 5), depthOf(to, 5)));
+      audio.play('step');
       await this.tween({ targets: view.container, x: target.x, y: target.y, duration: STEP_MS });
       // Wading in: sink once the step lands in the water.
       if (intoWater) this.setInWater(view, true);
@@ -741,15 +1118,26 @@ export class BattleScene extends Phaser.Scene {
     this.clearPreview();
     view.facing = lineDirection(from, target) ?? view.facing;
     this.animateOnce(view, 'Attack');
+    audio.attack(move.type, move.damage >= 3);
     await this.wait(220);
 
-    // Visual for ranged moves: a type-colored shot to the tile that gets hit.
+    // Each move has its own effect (beam, bolt, lob, slash, bite, shockwave...).
     const hitTile = result.effects[0]?.at ?? target;
-    if (move.pattern === 'projectile' || move.pattern === 'pull') {
-      await this.shoot(from, hitTile, TYPE_COLORS[move.type], false);
-    } else if (move.pattern === 'artillery') {
-      await this.shoot(from, target, TYPE_COLORS[move.type], true);
-    }
+    await playMoveVfx(
+      {
+        scene: this,
+        depth: UI_DEPTH - 1,
+        from: surfaceAt(this.state, ORIGIN, from),
+        hit: surfaceAt(this.state, ORIGIN, hitTile),
+        target: surfaceAt(this.state, ORIGIN, target),
+        around: (['up', 'down', 'left', 'right'] as const)
+          .map((d) => step(from, d))
+          .filter((p) => p.x >= 0 && p.y >= 0 && p.x < this.state.width && p.y < this.state.height)
+          .map((p) => surfaceAt(this.state, ORIGIN, p)),
+        shotHeight: SHOT_HEIGHT,
+      },
+      move,
+    );
 
     this.state = result.state;
     for (const event of result.events) await this.playEvent(event);
@@ -760,30 +1148,13 @@ export class BattleScene extends Phaser.Scene {
     await this.wait(200);
   }
 
-  private async shoot(from: Position, to: Position, color: number, arc: boolean): Promise<void> {
-    const a = surfaceAt(this.state, ORIGIN, from);
-    const b = surfaceAt(this.state, ORIGIN, to);
-    const dist = Math.abs(from.x - to.x) + Math.abs(from.y - to.y);
-    const ball = this.add.circle(a.x, a.y - SHOT_HEIGHT, 3, color).setStrokeStyle(1, 0xffffff).setDepth(UI_DEPTH - 1);
-    const t = { v: 0 };
-    await this.tween({
-      targets: t,
-      v: 1,
-      duration: arc ? 380 : 50 * dist + 60,
-      ease: arc ? 'Sine.easeInOut' : 'Linear',
-      onUpdate: () => {
-        const lift = arc ? Math.sin(t.v * Math.PI) * arcHeight(dist) : 0;
-        ball.setPosition(a.x + (b.x - a.x) * t.v, a.y + (b.y - a.y) * t.v - SHOT_HEIGHT - lift);
-      },
-    });
-    ball.destroy();
-    const burst = this.add.circle(b.x, b.y - SHOT_HEIGHT / 2, 4, color, 0.8).setDepth(UI_DEPTH - 1);
-    void this.tween({ targets: burst, scale: 3, alpha: 0, duration: 220 }).then(() => burst.destroy());
-  }
-
   /** Effectiveness and defense tags for a damage event, e.g. ["SUPER", "BARRIER"]. */
   private damageTags(e: Extract<BattleEvent, { kind: 'damage' }>): string[] {
     const tags: string[] = [];
+    if (e.cause === 'splash') return ['SPLASH'];
+    if (e.cause === 'retaliate') return ['RETALIATE'];
+    if (e.cause === 'earthshaker') return ['EARTHSHAKER'];
+    if (e.cause === 'invulnerable') return ['ACID ARMOR'];
     if (e.effectiveness === 'super') tags.push('SUPER');
     if (e.effectiveness === 'resisted') tags.push('RESIST');
     if (e.effectiveness === 'immune') tags.push('IMMUNE');
@@ -794,7 +1165,12 @@ export class BattleScene extends Phaser.Scene {
   /** Floating "-N" with optional tags above a unit. */
   private damageLabel(x: number, y: number, amount: number, tags: readonly string[]): Phaser.GameObjects.Text {
     const color = tags.includes('SUPER') ? '#ffb347' : amount === 0 ? '#c8cdd8' : '#ff6a5c';
-    const text = tags.includes('IMMUNE') ? 'IMMUNE' : [`-${amount}`, tags.join(' ')].filter(Boolean).join('\n');
+    const text =
+      tags.includes('IMMUNE') && amount === 0
+        ? 'IMMUNE'
+        : amount === 0 && tags.length > 0
+          ? tags.join(' ')
+          : [`-${amount}`, tags.join(' ')].filter(Boolean).join('\n');
     return this.add
       .text(x, y, text, textStyle(9, color, { fontStyle: 'bold', align: 'center', stroke: '#0b0d12', strokeThickness: 2 }))
       .setOrigin(0.5, 1)
@@ -802,6 +1178,7 @@ export class BattleScene extends Phaser.Scene {
   }
 
   private hurt(unitId: string, hp: number, amount: number, tags: readonly string[] = []): void {
+    audio.play(tags.includes('SUPER') ? 'superHit' : amount === 0 ? 'weakHit' : 'hit');
     const view = this.views.get(unitId);
     if (!view) return;
     view.bar.setHp(hp);
@@ -813,14 +1190,63 @@ export class BattleScene extends Phaser.Scene {
 
   private async playEvent(e: BattleEvent): Promise<void> {
     if (e.kind === 'structure') return this.hitStructure(e.structureId, e.hp, e.amount);
+    if (e.kind === 'status') {
+      const v = this.views.get(e.unitId);
+      if (v) {
+        audio.play(e.immune ? 'weakHit' : 'status');
+        const label = e.immune ? 'IMMUNE' : `${STATUS_NAMES[e.status]} ${e.turns}`;
+        this.floatLabel(v, label, e.immune ? '#c8cdd8' : STATUS_STYLE[e.status].css);
+        v.bar.setStatuses(getUnit(this.state, e.unitId).status);
+      }
+      await this.wait(200);
+      return;
+    }
+    if (e.kind === 'terrain') {
+      audio.play('bump');
+      this.changeTerrain(e.at, e.terrain);
+      await this.wait(160);
+      return;
+    }
+    if (e.kind === 'shield') {
+      audio.play(e.broken ? 'weakHit' : 'status');
+      if (e.unitId) {
+        const v = this.views.get(e.unitId);
+        if (v) this.floatLabel(v, e.broken ? 'BLOCKED' : 'SHIELD', '#bfe8ff');
+      }
+      this.refreshUnitStates();
+      await this.wait(200);
+      return;
+    }
     const view = this.views.get(e.unitId);
     if (!view) return;
     switch (e.kind) {
+      case 'relocate':
+        await this.moveView(view, e.from, e.to, e.how);
+        if (e.how === 'teleport') this.floatLabel(view, 'EMERGENCY EXIT', '#c79bff');
+        return;
+      case 'flip':
+        audio.play('status');
+        this.floatLabel(view, 'CONFUSED', '#ff9ad5');
+        view.facing = OPPOSITE[view.facing];
+        this.animate(view, 'Idle');
+        this.drawOverlay();
+        await this.wait(200);
+        return;
+      case 'buff':
+        audio.play('status');
+        this.floatLabel(view, e.buff === 'invulnerable' ? 'ACID ARMOR' : 'POWER UP', e.buff === 'invulnerable' ? '#e3c2ff' : '#b3a0ff');
+        this.refreshUnitStates();
+        await this.wait(200);
+        return;
       case 'damage':
         this.hurt(e.unitId, e.hp, e.amount, this.damageTags(e));
         await this.wait(260);
         return;
       case 'push': {
+        if (e.toss) {
+          await this.moveView(view, e.from, e.to, 'toss');
+          return;
+        }
         const to = surfaceAt(this.state, ORIGIN, e.to);
         view.container.setDepth(Math.max(depthOf(e.from, 5), depthOf(e.to, 5)));
         if (!this.isWater(e.to)) this.setInWater(view, false);
@@ -830,6 +1256,7 @@ export class BattleScene extends Phaser.Scene {
         return;
       }
       case 'bump': {
+        audio.play('bump');
         // Lurch toward the obstacle and back, then both sides take the bump damage.
         const here = surfaceAt(this.state, ORIGIN, e.at);
         const there = surfaceAt(this.state, ORIGIN, step(e.at, e.dir));
@@ -841,9 +1268,9 @@ export class BattleScene extends Phaser.Scene {
           yoyo: true,
         });
         this.cameras.main.shake(120, 0.004);
-        this.hurt(e.unitId, e.hp, 1);
-        if (e.other) this.hurt(e.other.unitId, e.other.hp, 1);
-        if (e.structure) await this.hitStructure(e.structure.structureId, e.structure.hp, 1);
+        this.hurt(e.unitId, e.hp, e.amount);
+        if (e.other) this.hurt(e.other.unitId, e.other.hp, e.amount);
+        if (e.structure) await this.hitStructure(e.structure.structureId, e.structure.hp, e.amount);
         await this.wait(260);
         return;
       }
@@ -851,6 +1278,7 @@ export class BattleScene extends Phaser.Scene {
   }
 
   private knockOut(unitId: string, view: UnitView): void {
+    audio.play('ko');
     if (this.selectedId === unitId) this.select(null);
     this.views.delete(unitId);
     const fall = this.animate(view, 'Faint') === 'Idle' ? this.animate(view, 'Hurt') : 'Faint';
@@ -889,7 +1317,14 @@ export class BattleScene extends Phaser.Scene {
       view.bar.setPreview(hp);
       this.squad.setPreview(id, hp);
     }
-    for (const [id, view] of this.structureViews) view.bar.setPreview(hpAfter.get(id) ?? null);
+    for (const [id, view] of this.structureViews) {
+      const b = this.state.structures?.find((x) => x.id === id);
+      const preview = hpAfter.get(id);
+      const threatened = preview !== undefined && b !== undefined && preview < b.hp;
+      const hovered = !!(b && this.hovered && samePos(b.pos, this.hovered));
+      view.bar.setPreview(preview ?? null);
+      view.bar.setVisible(!!b && b.hp > 0 && (hovered || threatened));
+    }
     this.trust.setPreview(this.trustPreview);
   }
 
@@ -914,6 +1349,11 @@ export class BattleScene extends Phaser.Scene {
         for (const t of this.damageTags(e)) set.add(t);
         tagsByUnit.set(e.unitId, set);
       }
+      if (e.kind === 'status') {
+        const set = tagsByUnit.get(e.unitId) ?? new Set<string>();
+        set.add(e.immune ? 'IMMUNE' : STATUS_STYLE[e.status].short);
+        tagsByUnit.set(e.unitId, set);
+      }
       if (e.kind === 'bump') {
         tagsByUnit.set(e.unitId, tagsByUnit.get(e.unitId) ?? new Set());
         if (e.other) tagsByUnit.set(e.other.unitId, tagsByUnit.get(e.other.unitId) ?? new Set());
@@ -927,6 +1367,7 @@ export class BattleScene extends Phaser.Scene {
     }
     for (const e of events) {
       if (e.kind === 'push') this.drawArrow(e.from, e.to, 0xffffff, false);
+      if (e.kind === 'relocate') this.drawArrow(e.from, e.to, 0x9fd0ff, false);
       if (e.kind === 'bump') this.drawArrow(e.at, step(e.at, e.dir), 0xff5a4a, true);
     }
     for (const b of after.structures ?? []) {
@@ -1055,18 +1496,28 @@ export class BattleScene extends Phaser.Scene {
     const pts = visibleSurface(this.state, ORIGIN, pos);
     const vecs = pts.map((p) => new Phaser.Math.Vector2(p.x, p.y));
     g.fillStyle(DANGER.fill, 0.38).fillPoints(vecs, true);
-    // Horizontal hatching: one line every 3 px, clipped to the (convex) tile outline.
-    const ys = pts.map((p) => p.y);
-    g.lineStyle(1, DANGER.hatch, 0.75);
-    for (let y = Math.ceil(Math.min(...ys)) + 1.5; y < Math.max(...ys) - 1; y += 3) {
-      const xs: number[] = [];
-      pts.forEach((a, i) => {
-        const b = pts[(i + 1) % pts.length]!;
-        if ((a.y - y) * (b.y - y) <= 0 && a.y !== b.y) xs.push(a.x + ((y - a.y) / (b.y - a.y)) * (b.x - a.x));
-      });
-      if (xs.length >= 2) g.lineBetween(Math.min(...xs) + 1, y, Math.max(...xs) - 1, y);
-    }
     g.lineStyle(1, DANGER.edge, 0.95).strokePoints(vecs, true);
+    // The hatching is drawn by the hatch layer, which scrolls it down in small steps.
+    this.hatchTiles.push(pts);
+    this.drawHatch();
+  }
+
+  /** Horizontal hatching on every danger tile, offset by the current scroll phase. */
+  private drawHatch(): void {
+    const g = this.hatchG;
+    g.clear();
+    g.lineStyle(1, DANGER.hatch, 0.8);
+    for (const pts of this.hatchTiles) {
+      const ys = pts.map((p) => p.y);
+      for (let y = Math.ceil(Math.min(...ys)) + 0.5 + this.hatchPhase; y < Math.max(...ys) - 1; y += HATCH_SPACING) {
+        const xs: number[] = [];
+        pts.forEach((a, i) => {
+          const b = pts[(i + 1) % pts.length]!;
+          if ((a.y - y) * (b.y - y) <= 0 && a.y !== b.y) xs.push(a.x + ((y - a.y) / (b.y - a.y)) * (b.x - a.x));
+        });
+        if (xs.length >= 2) g.lineBetween(Math.min(...xs) + 1, y, Math.max(...xs) - 1, y);
+      }
+    }
   }
 
   /** Draws every telegraphed enemy attack as it would land right now (it follows pushed enemies). */
@@ -1097,6 +1548,7 @@ export class BattleScene extends Phaser.Scene {
       this.drawAim(this.aimG, move.pattern, user.pos, effects[0]?.at ?? target, DANGER.edge, g);
       for (const e of applyEffects(this.state, effects).events) {
         if (e.kind === 'push') this.drawArrow(e.from, e.to, 0xffc2bb, false, g);
+        if (e.kind === 'relocate') this.drawArrow(e.from, e.to, 0x9fd0ff, false, g);
         if (e.kind === 'bump') this.drawArrow(e.at, step(e.at, e.dir), 0xff5a4a, true, g);
       }
 
@@ -1122,6 +1574,8 @@ export class BattleScene extends Phaser.Scene {
   private drawOverlay(): void {
     const g = this.overlay;
     g.clear();
+    this.hatchTiles = [];
+    this.hatchG.clear();
     this.arrows.clear();
     this.groundArrows.clear();
     for (const l of this.previewLabels) l.destroy();
@@ -1152,6 +1606,16 @@ export class BattleScene extends Phaser.Scene {
     this.trustPreview = null;
     this.drawIntents();
     if (this.busy) return this.applyHpPreview(hpAfter);
+    if (this.deploying) {
+      for (const p of deployTiles(this.state)) {
+        // Blue stands out against the grass.
+        this.fillTile(g, p, 0x2f7de0, 0.4);
+        this.strokeTile(g, p, 0x9fd0ff, 0.9);
+      }
+      if (this.selectedId) this.strokeTile(g, getUnit(this.state, this.selectedId).pos, 0xffe066);
+      if (this.hovered) this.strokeTile(g, this.hovered, 0xffffff, 0.9);
+      return this.applyHpPreview(hpAfter);
+    }
 
     if (this.selectedId && this.armedMove) {
       const targets = validTargets(this.state, this.selectedId, this.armedMove);

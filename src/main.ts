@@ -4,6 +4,7 @@ import { BootScene } from './scenes/BootScene';
 import { ChoiceScene } from './scenes/ChoiceScene';
 import { DebugScene } from './scenes/DebugScene';
 import { RunMapScene } from './scenes/RunMapScene';
+import { SoundScene } from './scenes/SoundScene';
 import { TeamSelectScene } from './scenes/TeamSelectScene';
 
 // ...nor anywhere else on the page.
@@ -20,5 +21,5 @@ new Phaser.Game({
   disableContextMenu: true,
   // Canvas follows the window size; BattleScene zooms its camera to fit the 640x360 layout.
   scale: { mode: Phaser.Scale.RESIZE },
-  scene: [BootScene, RunMapScene, TeamSelectScene, BattleScene, ChoiceScene, DebugScene],
+  scene: [BootScene, RunMapScene, TeamSelectScene, BattleScene, ChoiceScene, SoundScene, DebugScene],
 });
