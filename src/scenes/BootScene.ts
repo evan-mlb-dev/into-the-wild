@@ -23,6 +23,7 @@ export class BootScene extends Phaser.Scene {
       // A new run starts on the route map; the debug menu (F2) runs on top of everything.
       newRun(this);
       this.scene.start('map');
+      this.scene.launch('sound');
       this.scene.launch('debug');
     });
     this.load.start();

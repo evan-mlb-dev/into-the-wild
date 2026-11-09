@@ -30,6 +30,7 @@ export const NODE_LABEL: Record<RunNode['kind'], string> = {
   event: 'Event',
   shop: 'Poké Mart',
   rest: 'Pokémon Center',
+  tutor: 'Move Tutor',
   boss: 'Boss',
   legendary: 'Legendary',
 };
@@ -40,6 +41,7 @@ export const NODE_HINT: Record<RunNode['kind'], string> = {
   event: 'Something unexpected on the road.',
   shop: 'Buy recruits, village repairs or Rare Candy.',
   rest: "Restore the region's trust or train your Pokémon.",
+  tutor: 'Buy new moves for the Pokémon of your choice.',
   boss: 'A final-stage Pokémon guards the route. Knock it out!',
   legendary: 'The legendary Pokémon at the end of the route.',
 };

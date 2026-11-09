@@ -16,6 +16,10 @@ import { drawPanel } from '../ui/panel';
 import { textStyle } from '../ui/text';
 import { fitCameraToWindow } from './camera';
 import { getRun, newRun, setRun } from './runStore';
+import type { TeamSelectScene } from './TeamSelectScene';
+
+/** Secret word that instantly wins the current battle (not shown in the menu). */
+const SECRET_WIN = 'masterball';
 
 /** Scenes the debug menu replaces when it navigates. */
 const GAME_SCENES = ['map', 'team', 'battle', 'choice'];
@@ -49,7 +53,20 @@ export class DebugScene extends Phaser.Scene {
     };
     // A window listener keeps the shortcut working whatever scene has focus.
     window.addEventListener('keydown', toggle);
-    this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => window.removeEventListener('keydown', toggle));
+    // Secret word: typing "masterball" anywhere wins the current battle on the spot.
+    let typed = '';
+    const secret = (e: KeyboardEvent) => {
+      if (e.key.length !== 1) return;
+      typed = (typed + e.key.toLowerCase()).slice(-SECRET_WIN.length);
+      if (typed !== SECRET_WIN) return;
+      typed = '';
+      this.game.events.emit('debug:end-battle', true);
+    };
+    window.addEventListener('keydown', secret);
+    this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
+      window.removeEventListener('keydown', toggle);
+      window.removeEventListener('keydown', secret);
+    });
   }
 
   private goTo(scene: string, data?: object): void {
@@ -61,7 +78,7 @@ export class DebugScene extends Phaser.Scene {
   private build(): void {
     const W = 300;
     const g = this.add.graphics();
-    drawPanel(g, 0, 0, W, 214, 0xb07cff, 0x10101a);
+    drawPanel(g, 0, 0, W, 234, 0xb07cff, 0x10101a);
     this.panel.add([g, this.add.text(8, 6, 'DEBUG MENU  (F2 to close)', textStyle(9, '#c79bff', { fontStyle: 'bold' }))]);
 
     // Jump to floor.
@@ -87,6 +104,7 @@ export class DebugScene extends Phaser.Scene {
       ['Event', 'event'],
       ['Shop', 'shop'],
       ['Center', 'rest'],
+      ['Tutor', 'tutor'],
       ['Boss 1', 'boss', regionOf(getRun(this)?.region).bosses[0]],
       ['Boss 2', 'boss', regionOf(getRun(this)?.region).bosses[1]],
       ['Legend', 'legendary', regionOf(getRun(this)?.region).legendary],
@@ -96,7 +114,7 @@ export class DebugScene extends Phaser.Scene {
     });
 
     // Cheats.
-    this.panel.add(this.add.text(8, 114, 'CHEATS', textStyle(7, '#8a95a8', { fontStyle: 'bold' })));
+    this.panel.add(this.add.text(8, 134, 'CHEATS', textStyle(7, '#8a95a8', { fontStyle: 'bold' })));
     const cheats: [string, () => void][] = [
       ['+200 ₽', () => this.patchRun((r) => ({ ...r, money: r.money + 200 }))],
       ['Max trust', () => this.patchRun((r) => ({ ...r, trust: r.maxTrust }))],
@@ -110,9 +128,9 @@ export class DebugScene extends Phaser.Scene {
         this.goTo('map');
       }],
     ];
-    cheats.forEach(([label, action], i) => this.button(8 + (i % 4) * 72, 124 + Math.floor(i / 4) * 20, 68, 16, label, action));
+    cheats.forEach(([label, action], i) => this.button(8 + (i % 4) * 72, 144 + Math.floor(i / 4) * 20, 68, 16, label, action));
     this.panel.add(
-      this.add.text(8, 170, 'Cheats on money/trust/XP/PC refresh the map when it is open.\nWin/Lose only act during a battle.', textStyle(6.5, '#5c6578')),
+      this.add.text(8, 190, 'Cheats on money/trust/XP/PC refresh the map and team screens.\nWin/Lose only act during a battle.', textStyle(6.5, '#5c6578')),
     );
     this.setFloor(0);
   }
@@ -130,6 +148,8 @@ export class DebugScene extends Phaser.Scene {
     const run = getRun(this) ?? newRun(this);
     setRun(this, fn(run));
     if (this.scene.isActive('map')) this.goTo('map');
+    // The team screen (start of a run, or before a battle) shows the new PC right away.
+    if (this.scene.isActive('team')) (this.scene.get('team') as TeamSelectScene).refreshPc();
   }
 
   /** Starts a made-up node of `kind` at the selected floor, outside the map. */

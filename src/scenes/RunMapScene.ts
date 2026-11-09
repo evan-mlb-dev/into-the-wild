@@ -1,4 +1,5 @@
 import Phaser from 'phaser';
+import { audio } from '../audio/audio';
 import {
   availableNodes,
   currentNode,
@@ -9,6 +10,7 @@ import {
   levelOf,
   MAP_COLUMNS,
   nodeDifficulty,
+  pendingLevelUp,
   speciesOf,
   regionOf,
   trustLabel,
@@ -34,6 +36,7 @@ const KIND_STYLE: Record<RunNode['kind'], { color: number }> = {
   event: { color: 0x9b6fe0 },
   shop: { color: 0x4caf50 },
   rest: { color: 0x4aa3df },
+  tutor: { color: 0xd8679f },
   boss: { color: 0xb03a2e },
   legendary: { color: 0xffd25a },
 };
@@ -54,7 +57,18 @@ export class RunMapScene extends Phaser.Scene {
     const run = getRun(this);
     if (!run) throw new Error('No run in progress');
     this.run = run;
+    // A new run starts by picking its 3 partners, then the route map shows.
+    if (run.status === 'active' && !run.startersChosen) {
+      this.scene.start('team', { starters: true });
+      return;
+    }
+    // Reward level-ups (evolutions, talents) before showing the map.
+    if (run.status === 'active' && pendingLevelUp(run)) {
+      this.scene.start('choice', { mode: 'levelup' });
+      return;
+    }
     fitCameraToWindow(this);
+    audio.music('map');
     this.drawSidebar();
     this.drawLegend();
     this.drawMap();
@@ -90,8 +104,8 @@ export class RunMapScene extends Phaser.Scene {
 
   private drawLegend(): void {
     const g = this.add.graphics();
-    drawPanel(g, GAME_WIDTH - 84, 8, 76, 104);
-    const kinds: RunNode['kind'][] = ['battle', 'elite', 'event', 'shop', 'rest', 'boss', 'legendary'];
+    drawPanel(g, GAME_WIDTH - 84, 8, 76, 117);
+    const kinds: RunNode['kind'][] = ['battle', 'elite', 'event', 'shop', 'rest', 'tutor', 'boss', 'legendary'];
     kinds.forEach((k, i) => {
       const y = 18 + i * 13;
       // Same medallion as on the map, scaled down.
@@ -225,7 +239,10 @@ export class RunMapScene extends Phaser.Scene {
       node.setScale(1);
       this.hideTooltip();
     });
-    zone.on(Phaser.Input.Events.GAMEOBJECT_POINTER_DOWN, () => reachable && this.travel(n));
+    zone.on(Phaser.Input.Events.GAMEOBJECT_POINTER_DOWN, () => {
+      audio.play(reachable ? 'select' : 'deny');
+      if (reachable) this.travel(n);
+    });
   }
 
   /** Boss and legendary nodes: a framed card with the Pokémon's portrait, name and types. */
@@ -282,7 +299,10 @@ export class RunMapScene extends Phaser.Scene {
       card.setScale(1);
       this.hideTooltip();
     });
-    zone.on(Phaser.Input.Events.GAMEOBJECT_POINTER_DOWN, () => reachable && this.travel(n));
+    zone.on(Phaser.Input.Events.GAMEOBJECT_POINTER_DOWN, () => {
+      audio.play(reachable ? 'select' : 'deny');
+      if (reachable) this.travel(n);
+    });
   }
 
   private showTooltip(x: number, y: number, title: string, text: string): void {
@@ -365,6 +385,13 @@ function drawNodeIcon(g: Phaser.GameObjects.Graphics, kind: RunNode['kind'] | 'v
       // Plus sign (Pokémon Center).
       g.fillStyle(0x0b0d12).fillRect(-2.5, -6, 5, 12).fillRect(-6, -2.5, 12, 5);
       g.fillStyle(color).fillRect(-1.5, -5, 3, 10).fillRect(-5, -1.5, 10, 3);
+      break;
+    case 'tutor':
+      // A TM disc: ring with a hole and a shine.
+      g.fillStyle(0x0b0d12).fillCircle(0, 0, 6.2);
+      g.fillStyle(color).fillCircle(0, 0, 5.2);
+      g.fillStyle(0x0b0d12).fillCircle(0, 0, 1.8);
+      g.lineStyle(1, 0x0b0d12, 0.6).strokeCircle(0, 0, 3.4);
       break;
     case 'visited':
       stroke(2, [[-4, 0, -1, 3.5], [-1, 3.5, 4.5, -3.5]]);
