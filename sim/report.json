@@ -1,0 +1,127 @@
+{
+  "base_d0": {
+    "battles": 990,
+    "winRate": 0.8737373737373737,
+    "trustLost": 1.996969696969697,
+    "squadKOs": 0.19393939393939394,
+    "turns": 4.852525252525252
+  },
+  "base_d4": {
+    "battles": 990,
+    "winRate": 0.704040404040404,
+    "trustLost": 2.9676767676767675,
+    "squadKOs": 0.31212121212121213,
+    "turns": 4.657575757575757
+  },
+  "base_d8": {
+    "battles": 990,
+    "winRate": 0.4818181818181818,
+    "trustLost": 3.7404040404040404,
+    "squadKOs": 0.5181818181818182,
+    "turns": 4.349494949494949
+  },
+  "mid_d5": {
+    "battles": 572,
+    "winRate": 0.8583916083916084,
+    "trustLost": 2.1031468531468533,
+    "squadKOs": 0.11363636363636363,
+    "turns": 4.81993006993007
+  },
+  "finals_d9": {
+    "battles": 572,
+    "winRate": 0.8671328671328671,
+    "trustLost": 2.120629370629371,
+    "squadKOs": 0.06118881118881119,
+    "turns": 4.7674825174825175
+  },
+  "talent_none": {
+    "battles": 120,
+    "winRate": 0.5916666666666667,
+    "trustLost": 3.6333333333333333,
+    "squadKOs": 0.18333333333333332,
+    "turns": 4.366666666666666,
+    "dmg": 13.158333333333333
+  },
+  "talent_sturdy": {
+    "battles": 120,
+    "winRate": 0.6083333333333333,
+    "trustLost": 3.5416666666666665,
+    "squadKOs": 0.05,
+    "turns": 4.375,
+    "dmg": 13.591666666666667
+  },
+  "talent_quick-feet": {
+    "battles": 120,
+    "winRate": 0.7416666666666667,
+    "trustLost": 2.908333333333333,
+    "squadKOs": 0.20833333333333334,
+    "turns": 4.6,
+    "dmg": 15.266666666666667
+  },
+  "talent_power": {
+    "battles": 120,
+    "winRate": 0.7583333333333333,
+    "trustLost": 2.9916666666666667,
+    "squadKOs": 0.08333333333333333,
+    "turns": 4.575,
+    "dmg": 20.95
+  },
+  "talent_thick-skin": {
+    "battles": 120,
+    "winRate": 0.5333333333333333,
+    "trustLost": 3.7083333333333335,
+    "squadKOs": 0.09166666666666666,
+    "turns": 4.3,
+    "dmg": 13.116666666666667
+  },
+  "talent_swift-swim": {
+    "battles": 120,
+    "winRate": 0.6083333333333333,
+    "trustLost": 3.6,
+    "squadKOs": 0.2,
+    "turns": 4.441666666666666,
+    "dmg": 13.741666666666667
+  },
+  "boss_golem_machoke-wartortle-ivysaur": {
+    "battles": 40,
+    "winRate": 0.575,
+    "trustLost": 4.125,
+    "squadKOs": 0,
+    "turns": 3.9
+  },
+  "boss_golem_machop-squirtle-bulbasaur": {
+    "battles": 40,
+    "winRate": 0.625,
+    "trustLost": 4.125,
+    "squadKOs": 0.175,
+    "turns": 4.975
+  },
+  "boss_gyarados_machamp-blastoise-venusaur": {
+    "battles": 40,
+    "winRate": 0.975,
+    "trustLost": 1,
+    "squadKOs": 0.025,
+    "turns": 5.9
+  },
+  "boss_gyarados_machoke-wartortle-ivysaur": {
+    "battles": 40,
+    "winRate": 0.425,
+    "trustLost": 3.4,
+    "squadKOs": 0.2,
+    "turns": 8.775
+  },
+  "boss_mewtwo_machamp-blastoise-venusaur": {
+    "battles": 40,
+    "winRate": 0.575,
+    "trustLost": 3.25,
+    "squadKOs": 0.225,
+    "turns": 9.25
+  },
+  "boss_mewtwo_raichu-arcanine-alakazam": {
+    "battles": 40,
+    "winRate": 0.775,
+    "trustLost": 2.775,
+    "squadKOs": 0.1,
+    "turns": 8.775
+  }
+}
