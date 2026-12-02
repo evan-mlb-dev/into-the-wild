@@ -2,6 +2,11 @@ import Phaser from 'phaser';
 import { audio } from '../audio/audio';
 import {
   ARCHETYPES,
+  EVENT_INFO,
+  objectiveText,
+  rewardText,
+  REGION_ORDER,
+  regionOf,
   chooseStarters,
   createDemoState,
   DEFAULT_PC,
@@ -28,7 +33,8 @@ import { drawPanel } from '../ui/panel';
 import { textStyle } from '../ui/text';
 import { UnitInfo } from '../ui/UnitInfo';
 import { fitCameraToWindow, GAME_HEIGHT, GAME_WIDTH } from './camera';
-import { getLastTeam, getRun, NODE_LABEL, setLastTeam, setRun } from './runStore';
+import { getLastTeam, getRun, newRun, NODE_LABEL, setLastTeam, setRun } from './runStore';
+import { unlockedRegions } from './progress';
 
 /**
  * Data passed between the team screen and the battle. With a run `node`, the mission comes from
@@ -373,8 +379,21 @@ export class TeamSelectScene extends Phaser.Scene {
     const m = this.mission;
     const node = this.node;
     if (this.starters) {
-      this.add.text(16, GAME_HEIGHT - 38, 'NEW RUN', textStyle(9, '#ffe066', { fontStyle: 'bold' }));
-      this.add.text(16, GAME_HEIGHT - 25, 'The others stay behind', textStyle(7, '#aab4c6'));
+      const current = getRun(this)?.region ?? 'kanto';
+      this.add.text(16, GAME_HEIGHT - 38, `NEW RUN · ${regionOf(current).name.toUpperCase()}`, textStyle(9, '#ffe066', { fontStyle: 'bold' }));
+      this.add.text(16, GAME_HEIGHT - 25, current === 'kanto' ? 'The others stay behind' : 'Harder region: your starters begin at level 2', textStyle(7, '#aab4c6'));
+      // Starting region: any region unlocked by beating the previous one's legendary.
+      const open = unlockedRegions();
+      REGION_ORDER.forEach((region, i) => {
+        const unlocked = open.includes(region);
+        const button = new Button(this, 250 + i * 76, GAME_HEIGHT - 38, 72, 24, unlocked ? regionOf(region).name.toUpperCase() : 'LOCKED', () => {
+          if (region === current) return;
+          newRun(this, undefined, region);
+          this.scene.restart({ starters: true });
+        }, 9);
+        button.setEnabled(unlocked);
+        if (region === current) button.setHighlight(true);
+      });
       this.startButton = new Button(this, GAME_WIDTH - 130, GAME_HEIGHT - 38, 114, 24, 'START RUN', () => {
         const run = getRun(this);
         if (run) setRun(this, chooseStarters(run, this.team.map((t) => t.species)));
@@ -388,9 +407,13 @@ export class TeamSelectScene extends Phaser.Scene {
       : this.seed === null
         ? 'DEMO MISSION'
         : `AREA #${this.seed}`;
-    const goal = m.bossId ? `Knock out ${speciesOf(m.units.find((u) => u.id === m.bossId)!.species).name}` : `Survive ${m.maxTurns ?? '—'} turns`;
+    const extras = [
+      m.objective ? `Bonus: ${objectiveText(m.objective, (sp) => speciesOf(sp).name)} (${rewardText(m.objective.reward, m.objective.species, (sp) => speciesOf(sp).name)})` : '',
+      m.event ? `Event: ${EVENT_INFO[m.event.kind].name}` : '',
+    ].filter(Boolean);
+    const goal = [m.bossId ? `Knock out ${speciesOf(m.units.find((u) => u.id === m.bossId)!.species).name}` : `Survive ${m.maxTurns ?? '—'} turns`, ...extras].join(' · ');
     this.add.text(16, GAME_HEIGHT - 38, name, textStyle(9, node?.kind === 'elite' || node?.boss ? '#ffc83d' : '#e6ebf2', { fontStyle: 'bold' }));
-    this.add.text(16, GAME_HEIGHT - 25, goal, textStyle(7, '#aab4c6'));
+    this.add.text(16, GAME_HEIGHT - 25, goal, textStyle(7, '#aab4c6', { wordWrap: { width: 470 } }));
     if (!node) {
       new Button(this, GAME_WIDTH - 226, GAME_HEIGHT - 38, 90, 24, 'NEW AREA', () =>
         this.scene.restart({ seed: Math.floor(Math.random() * 1_000_000), squad: this.team }),

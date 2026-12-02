@@ -17,6 +17,7 @@ import { textStyle } from '../ui/text';
 import { fitCameraToWindow } from './camera';
 import { getRun, newRun, setRun } from './runStore';
 import type { TeamSelectScene } from './TeamSelectScene';
+import { unlockRegion } from './progress';
 
 /** Secret word that instantly wins the current battle (not shown in the menu). */
 const SECRET_WIN = 'masterball';
@@ -78,7 +79,7 @@ export class DebugScene extends Phaser.Scene {
   private build(): void {
     const W = 300;
     const g = this.add.graphics();
-    drawPanel(g, 0, 0, W, 234, 0xb07cff, 0x10101a);
+    drawPanel(g, 0, 0, W, 254, 0xb07cff, 0x10101a);
     this.panel.add([g, this.add.text(8, 6, 'DEBUG MENU  (F2 to close)', textStyle(9, '#c79bff', { fontStyle: 'bold' }))]);
 
     // Jump to floor.
@@ -127,10 +128,15 @@ export class DebugScene extends Phaser.Scene {
         newRun(this);
         this.goTo('map');
       }],
+      ['Unlock Johto', () => unlockRegion('johto')],
+      ['Johto run', () => {
+        newRun(this, undefined, 'johto');
+        this.goTo('map');
+      }],
     ];
     cheats.forEach(([label, action], i) => this.button(8 + (i % 4) * 72, 144 + Math.floor(i / 4) * 20, 68, 16, label, action));
     this.panel.add(
-      this.add.text(8, 190, 'Cheats on money/trust/XP/PC refresh the map and team screens.\nWin/Lose only act during a battle.', textStyle(6.5, '#5c6578')),
+      this.add.text(8, 210, 'Cheats on money/trust/XP/PC refresh the map and team screens.\nWin/Lose only act during a battle.', textStyle(6.5, '#5c6578')),
     );
     this.setFloor(0);
   }

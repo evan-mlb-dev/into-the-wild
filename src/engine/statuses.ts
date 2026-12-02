@@ -97,6 +97,12 @@ export function endOfTurnStatuses(state: GameState, side: Side): { state: GameSt
     const rage = boss ? (shookOff ? BOSS_RAGE_TURNS : Math.max(0, (u.rage ?? 0) - 1)) : u.rage;
     s = updateUnit(s, u.id, { hp, status: next, ...(boss ? { rage } : {}) });
   }
+  // Lava embers: whoever ends its turn on one catches fire. They fade once a round.
+  for (const u of s.units) {
+    if (u.side !== side || u.hp <= 0 || !s.embers?.some((e) => e.pos.x === u.pos.x && e.pos.y === u.pos.y)) continue;
+    s = applyStatus(s, u.id, 'burn', 1).state;
+  }
+  if (side === 'wild' && s.embers?.length) s = { ...s, embers: s.embers.map((e) => ({ ...e, turns: e.turns - 1 })).filter((e) => e.turns > 0) };
   // A foe burned to death may spread the fire (Wildfire).
   return { state: releaseBinds(spreadWildfire(s).state), ticks };
 }

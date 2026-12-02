@@ -53,7 +53,9 @@ describe('generateMission', () => {
     const base = (sp: string) => Object.entries(WILD_EVOLUTIONS).find(([, e]) => e === sp)?.[0] ?? sp;
     expect(new Set([...cast].map(base)).size).toBeLessThanOrEqual(4);
     expect([...cast].some((sp) => ['brawler', 'skirmisher'].includes(speciesOf(sp).archetype))).toBe(true);
-    expect(threat(wild.map((w) => w.species))).toBeLessThanOrEqual(START_THREAT.max);
+    // The pack leader of a "leader" objective is promoted to its evolved form on top of the budget.
+    const budgeted = wild.map((w) => (s.objective?.kind === 'leader' && w.id === s.objective.target ? base(w.species) : w.species));
+    expect(threat(budgeted)).toBeLessThanOrEqual(START_THREAT.max);
 
     // The opening wave mixes close-range with ranged or utility archetypes.
     if (wild.length >= 2) {

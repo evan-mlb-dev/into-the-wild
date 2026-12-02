@@ -1,6 +1,9 @@
 import Phaser from 'phaser';
 import { audio } from '../audio/audio';
 import {
+  continueToRegion,
+  nextRegion,
+  regionOf,
   encounterFor,
   levelOf,
   ownsFamily,
@@ -21,11 +24,12 @@ import { textStyle } from '../ui/text';
 import { TrustMeter } from '../ui/TrustMeter';
 import { fitCameraToWindow, GAME_WIDTH } from './camera';
 import { getRun, newRun, setRun } from './runStore';
+import { unlockRegion } from './progress';
 
 /** What the choice screen shows: a map node's encounter, a battle reward, or the end of the run. */
 export type ChoiceSetup =
   | { readonly mode: 'node'; readonly node: RunNode }
-  | { readonly mode: 'reward'; readonly node: RunNode; readonly money: number; readonly offers: readonly string[]; readonly fainted?: readonly string[] }
+  | { readonly mode: 'reward'; readonly node: RunNode; readonly money: number; readonly offers: readonly string[]; readonly fainted?: readonly string[]; readonly bonus?: readonly string[] }
   | { readonly mode: 'end' }
   /** A Pokémon reached a new level: evolution or talent. */
   | { readonly mode: 'levelup' };
@@ -53,6 +57,10 @@ export class ChoiceScene extends Phaser.Scene {
     audio.music('map');
     if (setup.mode === 'levelup') audio.play('levelUp');
     if (setup.mode === 'end') audio.play(getRun(this)?.status === 'won' ? 'victory' : 'defeat');
+    // Beating a region's legendary unlocks the next region for good.
+    const ended = getRun(this);
+    const unlocked = setup.mode === 'end' && ended?.status === 'won' ? nextRegion(ended.region) : undefined;
+    if (unlocked) unlockRegion(unlocked);
     this.layer = this.add.container();
     this.render();
   }
@@ -65,23 +73,29 @@ export class ChoiceScene extends Phaser.Scene {
 
   private encounter(run: RunState): Encounter {
     const s = this.setup;
-    if (s.mode === 'reward') return rewardEncounter(s.money, s.offers.filter((o) => !ownsFamily(run, o)), s.node, s.fainted);
+    if (s.mode === 'reward') return rewardEncounter(s.money, s.offers.filter((o) => !ownsFamily(run, o)), s.node, s.fainted, s.bonus);
     if (s.mode === 'node') return encounterFor(run, s.node) ?? { title: '...', text: '', choices: [] };
     if (s.mode === 'levelup') {
       const up = pendingLevelUp(run);
       return up ? levelUpEncounter(up) : { title: '', text: '', choices: [] };
     }
     const won = run.status === 'won';
+    const next = won ? nextRegion(run.region) : undefined;
     return {
-      title: won ? 'Champion of the region!' : 'The route ends here',
+      title: won ? `Champion of ${regionOf(run.region).name}!` : 'The route ends here',
       text: won
-        ? 'The legendary Pokémon has been calmed and the villages are safe. Your team will be remembered.'
+        ? next
+          ? `The legendary Pokémon has been calmed and the villages are safe. ${regionOf(next).name} is now open: carry on with your team, or start over.`
+          : 'The legendary Pokémon has been calmed and the villages are safe. Your team will be remembered.'
         : run.trust <= 0
           ? `The villagers lost faith in you. ${trustLabel(run.region)} fell to 0.`
           : run.pc.length === 0
             ? 'Every Pokémon of your team has fainted. There is no one left to fight.'
           : 'Your team was defeated. Rest, regroup, and try a new route.',
       choices: [
+        ...(next
+          ? [{ id: 'continue-region', label: `Travel to ${regionOf(next).name}`, detail: 'Same team, harder battles', enabled: true, apply: (r: RunState) => ({ run: continueToRegion(r, next), message: '' }) }]
+          : []),
         {
           id: 'new',
           label: 'Start a new run',
@@ -200,7 +214,8 @@ export class ChoiceScene extends Phaser.Scene {
 
   private pick(choice: Choice): void {
     if (this.setup.mode === 'end') {
-      newRun(this);
+      if (choice.id === 'continue-region') setRun(this, choice.apply(this.run()).run);
+      else newRun(this);
       this.scene.start('map');
       return;
     }

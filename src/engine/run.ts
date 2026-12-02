@@ -2,7 +2,10 @@ import { createRng } from './mapgen';
 import type { MissionOptions } from './mapgen';
 import type { BoxEntry } from './pc';
 import { DEFAULT_REGION, regionOf, type RegionId } from './regions';
-import { baseForm, RECRUITABLE_SPECIES } from './species';
+import { baseForm, RECRUITABLE_SPECIES, speciesOf } from './species';
+import { objectiveDone } from './objectives';
+import { learnMove, nextMove } from './levelup';
+import { MOVES, type MoveId } from './moves';
 import type { GameState } from './types';
 
 /**
@@ -175,7 +178,8 @@ export function createRun(seed: number, region: RegionId = DEFAULT_REGION): RunS
     // The region starts trusting you fully.
     trust: MAX_TRUST,
     maxTrust: MAX_TRUST,
-    pc: START_PC,
+    // Starting directly in a later region: the starters come with some experience.
+    pc: START_PC.map((p) => ({ ...p, xp: regionOf(region).startXp })),
     bought: {},
     status: 'active',
   };
@@ -216,12 +220,13 @@ export const isBattleNode = (node: RunNode) =>
 
 export function missionOptions(run: RunState, node: RunNode): MissionOptions {
   return {
-    difficulty: nodeDifficulty(node),
+    difficulty: nodeDifficulty(node) + regionOf(run.region).difficulty,
     elite: node.kind === 'elite',
     ...(node.boss ? { boss: node.boss } : {}),
     region: run.region,
     trust: run.trust,
     maxTrust: run.maxTrust,
+    recruitable: recruitPool(run),
   };
 }
 
@@ -246,6 +251,8 @@ export interface BattleResult {
   readonly offers: readonly string[];
   /** Squad members knocked out in the battle: they are gone for good. */
   readonly fainted: readonly string[];
+  /** Bonus rewards earned (secondary objective, Poké Ball), as short lines for the reward screen. */
+  readonly bonus: readonly string[];
 }
 
 /**
@@ -261,14 +268,64 @@ export function applyBattle(run: RunState, node: RunNode, final: GameState, won:
     .filter((p) => !fainted.includes(p.species))
     .map((p) => (xpBySpecies.has(p.species) ? { ...p, xp: xpBySpecies.get(p.species)! } : p));
   const left = Math.max(0, final.trust ?? run.trust);
-  if (!won || left <= 0 || pc.length === 0) return { run: { ...run, pc, trust: left, status: 'lost' }, money: 0, offers: [], fainted };
+  if (!won || left <= 0 || pc.length === 0) return { run: { ...run, pc, trust: left, status: 'lost' }, money: 0, offers: [], fainted, bonus: [] };
   // A clean victory (no building destroyed) reassures the villagers.
   const clean = (final.structures ?? []).every((b) => b.hp > 0);
   const trust = clean ? Math.min(run.maxTrust, left + CLEAN_WIN_TRUST) : left;
   const money = battleMoney(node);
   const status = node.kind === 'legendary' ? 'won' : 'active';
-  const next = { ...run, pc, trust, money: run.money + money, status } as RunState;
-  return { run: next, money, offers: status === 'won' ? [] : recruitOffers(next, node), fainted };
+  const base = { ...run, pc, trust, money: run.money + money, status } as RunState;
+  const { run: next, bonus } = bonusRewards(base, final);
+  return { run: next, money, offers: status === 'won' ? [] : recruitOffers(next, node), fainted, bonus };
+}
+
+/** Rare Candy reward: XP for the least experienced squad member. */
+const CANDY_XP = 10;
+
+/** Pays the secondary objective (if completed) and the Poké Ball (if picked up). */
+function bonusRewards(run: RunState, final: GameState): { run: RunState; bonus: string[] } {
+  let r = run;
+  const bonus: string[] = [];
+  const squad = final.units.filter((u) => u.side === 'player' && u.hp > 0).map((u) => u.species);
+  const o = final.objective;
+  if (o && objectiveDone(final)) {
+    const reward = o.reward;
+    r = { ...r, money: r.money + reward.money };
+    bonus.push(`Bonus objective: +₽${reward.money}`);
+    if (reward.trust) {
+      r = { ...r, trust: Math.min(r.maxTrust, r.trust + reward.trust) };
+      bonus.push(`+${reward.trust} ${regionOf(r.region).name} Trust`);
+    }
+    if (reward.candy) {
+      const lowest = [...r.pc].filter((p) => squad.includes(p.species)).sort((a, b) => a.xp - b.xp)[0];
+      if (lowest) {
+        r = { ...r, pc: r.pc.map((p) => (p.species === lowest.species ? { ...p, xp: p.xp + CANDY_XP } : p)) };
+        bonus.push(`Rare Candy: +${CANDY_XP} XP to ${speciesOf(lowest.species).name}`);
+      }
+    }
+    if (reward.recruit && o.species && !ownsFamily(r, o.species)) {
+      r = recruit(r, o.species);
+      bonus.push(`${speciesOf(o.species).name} was freed and joins your PC!`);
+    }
+  }
+  const ball = final.pokeball;
+  if (ball?.picked) {
+    if (ball.reward === 'pokemon' && ball.species && !ownsFamily(r, ball.species)) {
+      r = recruit(r, ball.species);
+      bonus.push(`Poké Ball: ${speciesOf(ball.species).name} joins your PC!`);
+    } else {
+      // A free move for the squad member that still has the most to learn.
+      const student = r.pc.find((p) => squad.includes(p.species) && nextMove(p)) ?? r.pc.find((p) => nextMove(p));
+      if (student) {
+        bonus.push(`Poké Ball: ${speciesOf(student.species).name} learns ${MOVES[nextMove(student) as MoveId].name}`);
+        r = learnMove(r, student.species);
+      } else {
+        r = { ...r, money: r.money + 100 };
+        bonus.push('Poké Ball: +₽100');
+      }
+    }
+  }
+  return { run: r, bonus };
 }
 
 /** True if the PC already holds this species or another stage of its line (Squirtle, Wartortle...). */
@@ -289,6 +346,24 @@ export function chooseStarters(run: RunState, species: readonly string[]): RunSt
 export function recruit(run: RunState, species: string): RunState {
   if (ownsFamily(run, species)) return run;
   return { ...run, pc: [...run.pc, { species, xp: 0 }] };
+}
+
+/**
+ * After beating a region's legendary, the run carries on into the next region: same team,
+ * money and recruits, a fresh route, the new region's trust at full, harder battles.
+ */
+export function continueToRegion(run: RunState, region: RegionId, seed = run.seed + 1): RunState {
+  return {
+    ...run,
+    region,
+    map: generateRunMap(seed, region),
+    currentId: null,
+    visited: [],
+    trust: run.maxTrust,
+    bought: {},
+    status: 'active',
+    startersChosen: true,
+  };
 }
 
 /** Debug helper: stand just before `floor` so its nodes become available. */

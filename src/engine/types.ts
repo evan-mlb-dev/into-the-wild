@@ -12,9 +12,10 @@ export type Direction = 'up' | 'down' | 'left' | 'right';
 
 export type Terrain = 'plain' | 'grass' | 'water' | 'rock' | 'building';
 
-export type Side = 'player' | 'wild';
+/** `neutral`: a Pokémon to protect, controlled by no one (the wild side may attack it). */
+export type Side = 'player' | 'wild' | 'neutral';
 
-export type Arena = 'cave' | 'pond';
+export type Arena = 'cave' | 'pond' | 'coast' | 'peak';
 
 export interface Tile {
   readonly terrain: Terrain;
@@ -79,6 +80,15 @@ export interface GameState {
   readonly structures?: readonly Structure[];
   /** Region the mission takes place in (names its trust: "Kanto Trust"). */
   readonly region?: RegionId;
+  /** Secondary objective of the mission (bonus reward), and what happened so far for it. */
+  readonly objective?: Objective;
+  readonly tally?: Tally;
+  /** A rare Poké Ball lying on the board: walk on it to collect a reward at the end of the battle. */
+  readonly pokeball?: PokeBallDrop;
+  /** Environmental event of the mission (rising tide, storm...), telegraphed a turn ahead. */
+  readonly event?: MapEvent;
+  /** Glowing lava embers (Slugma): whoever ends its turn on one burns. `turns` rounds left. */
+  readonly embers?: readonly { readonly pos: Position; readonly turns: number }[];
   /** Themed boss arena (Golem's cave, Gyarados' pond): changes the layout and the look. */
   readonly arena?: Arena;
   /** Region trust: every point of damage to a building costs 1. At 0, the run is lost. */
@@ -139,4 +149,64 @@ export interface Intent {
   readonly unitId: string;
   readonly moveId: string;
   readonly offset: Position;
+}
+
+export type ObjectiveKind = 'protect' | 'rescue' | 'flawless' | 'intact' | 'landmark' | 'block' | 'hunter' | 'leader';
+
+export interface ObjectiveReward {
+  readonly money: number;
+  /** +10 XP to the least experienced Pokémon of the squad. */
+  readonly candy?: boolean;
+  readonly trust?: number;
+  /** The rescued Pokémon joins the PC. */
+  readonly recruit?: boolean;
+}
+
+/** A bonus goal: protect / rescue a Pokémon, take no damage, keep the village intact... */
+export interface Objective {
+  readonly kind: ObjectiveKind;
+  /** Unit or structure the objective is about (the Pokémon to protect, the landmark, the pack leader). */
+  readonly target?: string;
+  /** Rescue: the cage's tile and the Pokémon inside. */
+  readonly pos?: Position;
+  readonly species?: string;
+  /** Block / hunter: how many. */
+  readonly count?: number;
+  /** Rescue / leader: last turn to do it. */
+  readonly byTurn?: number;
+  readonly reward: ObjectiveReward;
+}
+
+/** Running counters the objectives are checked against. */
+export interface Tally {
+  readonly playerDamage: number;
+  readonly buildingDamage: number;
+  readonly wildKOs: number;
+  readonly blocked: number;
+  readonly rescued?: boolean;
+  readonly leaderDown?: boolean;
+}
+
+export type EventKind = 'tide' | 'storm' | 'rockfall' | 'wildfire' | 'wind' | 'sandstorm';
+
+/** An environmental event: `marked` tiles are hit at the start of the next enemy turn. */
+export interface MapEvent {
+  readonly kind: EventKind;
+  readonly seed: number;
+  readonly marked: readonly Position[];
+  /** Wind: where everyone gets blown. */
+  readonly dir?: Direction;
+  /** Rising tide: columns already flooded from the west edge. */
+  readonly front?: number;
+  /** Wildfire: tiles already burnt (the fire doesn't come back). */
+  readonly burnt?: readonly Position[];
+}
+
+/** A Poké Ball dropped on the board: a new Pokémon, or a free move for a squad member. */
+export interface PokeBallDrop {
+  readonly pos: Position;
+  readonly reward: 'pokemon' | 'move';
+  /** The Pokémon inside (reward 'pokemon'). */
+  readonly species?: string;
+  readonly picked?: boolean;
 }

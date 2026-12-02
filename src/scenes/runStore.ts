@@ -1,5 +1,5 @@
 import type Phaser from 'phaser';
-import { createRun, type BoxEntry, type RunNode, type RunState } from '../engine';
+import { createRun, type BoxEntry, type RegionId, type RunNode, type RunState } from '../engine';
 
 /** The current run lives in the game registry, shared by every scene. */
 export const getRun = (scene: Phaser.Scene): RunState | undefined => scene.registry.get('run') as RunState | undefined;
@@ -9,9 +9,9 @@ export const setRun = (scene: Phaser.Scene, run: RunState): RunState => {
   return run;
 };
 
-export const newRun = (scene: Phaser.Scene, seed = Math.floor(Math.random() * 1_000_000)): RunState => {
+export const newRun = (scene: Phaser.Scene, seed = Math.floor(Math.random() * 1_000_000), region?: RegionId): RunState => {
   scene.registry.set('lastTeam', undefined);
-  return setRun(scene, createRun(seed));
+  return setRun(scene, createRun(seed, region));
 };
 
 /** Last squad picked, preselected on the next team screen. */

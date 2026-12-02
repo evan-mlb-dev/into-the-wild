@@ -46,6 +46,35 @@ licensed [CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/).
 - **gyarados** (#0130): sprites CHUNSOFT · portrait CHUNSOFT
 - **mewtwo** (#0150): sprites CHUNSOFT, <@!702275233125630042> · portrait CHUNSOFT
 - **magikarp** (#0129): sprites CHUNSOFT · portrait CHUNSOFT, <@!408301000445788180>
+- **jigglypuff** (#0039): sprites CHUNSOFT, <@!702275233125630042> · portrait CHUNSOFT, <@!314519507869761556>, <@!237286997645983744>
+- **slowpoke** (#0079): sprites CHUNSOFT · portrait CHUNSOFT
+- **chansey** (#0113): sprites CHUNSOFT · portrait CHUNSOFT, <@!314519507869761556>
+- **psyduck** (#0054): sprites CHUNSOFT · portrait CHUNSOFT
+- **sentret** (#0161): sprites CHUNSOFT, <@!356635814668664832>, <@!181900575934382081> · portrait CHUNSOFT, <@!702275233125630042>, <@!273958644788363265>
+- **furret** (#0162): sprites CHUNSOFT, <@!181900575934382081> · portrait CHUNSOFT, <@!739304144552198285>
+- **hoothoot** (#0163): sprites CHUNSOFT · portrait CHUNSOFT, <@!702275233125630042>
+- **noctowl** (#0164): sprites CHUNSOFT, <@!356635814668664832> · portrait CHUNSOFT
+- **ledyba** (#0165): sprites CHUNSOFT, <@!702275233125630042> · portrait CHUNSOFT, <@!702275233125630042>
+- **ledian** (#0166): sprites CHUNSOFT · portrait CHUNSOFT, <@!702275233125630042>
+- **spinarak** (#0167): sprites CHUNSOFT · portrait CHUNSOFT, <@!702275233125630042>
+- **ariados** (#0168): sprites CHUNSOFT · portrait CHUNSOFT
+- **mareep** (#0179): sprites CHUNSOFT, <@!356635814668664832> · portrait CHUNSOFT, <@!273594331577974785>
+- **flaaffy** (#0180): sprites CHUNSOFT, <@!356635814668664832> · portrait CHUNSOFT, <@!436940337865293834>
+- **ampharos** (#0181): sprites CHUNSOFT · portrait CHUNSOFT
+- **wooper** (#0194): sprites CHUNSOFT, <@!330751862590406656>, <@!555919605265203232>, <@!402958234371227648> · portrait CHUNSOFT, <@!273594331577974785>
+- **quagsire** (#0195): sprites CHUNSOFT · portrait CHUNSOFT
+- **pineco** (#0204): sprites CHUNSOFT · portrait CHUNSOFT, <@!702275233125630042>
+- **forretress** (#0205): sprites CHUNSOFT · portrait CHUNSOFT
+- **teddiursa** (#0216): sprites CHUNSOFT, <@!356635814668664832> · portrait CHUNSOFT
+- **ursaring** (#0217): sprites CHUNSOFT · portrait CHUNSOFT, <@!544245909639397378>
+- **slugma** (#0218): sprites CHUNSOFT · portrait CHUNSOFT
+- **magcargo** (#0219): sprites CHUNSOFT · portrait CHUNSOFT, <@!702275233125630042>
+- **houndour** (#0228): sprites CHUNSOFT, <@!702275233125630042> · portrait CHUNSOFT
+- **houndoom** (#0229): sprites CHUNSOFT · portrait CHUNSOFT
+- **larvitar** (#0246): sprites CHUNSOFT, <@!702275233125630042> · portrait CHUNSOFT, <@!356635814668664832>
+- **pupitar** (#0247): sprites CHUNSOFT · portrait CHUNSOFT
+- **tyranitar** (#0248): sprites CHUNSOFT · portrait CHUNSOFT
+- **ho-oh** (#0250): sprites CHUNSOFT · portrait CHUNSOFT, <@!533406104256905257>
 - **raticate** (#0020): sprites CHUNSOFT · portrait CHUNSOFT
 - **fearow** (#0022): sprites CHUNSOFT · portrait CHUNSOFT
 - **arbok** (#0024): sprites CHUNSOFT · portrait CHUNSOFT

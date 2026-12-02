@@ -34,10 +34,25 @@ export function addAmbientLife(scene: Phaser.Scene, state: GameState, origin: Is
     }
   }
 
-  // A cave has no butterflies nor pollen: just dust motes drifting down.
-  if (state.arena === 'cave') {
-    for (let k = 0; k < 10; k++) {
-      const dot = scene.add.circle(0, 0, 0.6, 0xcfc4b8, 0.5).setDepth(AIR_DEPTH);
+  // Johto in autumn: leaves drift down instead of butterflies and pollen.
+  if (state.region === 'johto' && !state.arena) {
+    for (let k = 0; k < 9; k++) {
+      const leaf = scene.add.rectangle(0, 0, 2, 1, rnd.pick([0xd9622b, 0xe8a33a, 0xb8432a, 0xf0c14a])).setDepth(AIR_DEPTH);
+      const fall = () => {
+        const p = project(origin, rnd.realInRange(0, state.width), rnd.realInRange(0, state.height));
+        leaf.setPosition(p.x - rnd.between(10, 30), p.y - rnd.between(40, 70)).setAlpha(0.9).setAngle(0);
+        scene.tweens.add({ targets: leaf, x: p.x, y: p.y, angle: rnd.between(-180, 180), alpha: { from: 0.9, to: 0 }, duration: rnd.between(5000, 8000), ease: 'Sine.easeIn', onComplete: fall });
+      };
+      scene.time.delayedCall(rnd.between(0, 6000), fall);
+    }
+    return;
+  }
+
+  // A cave has no butterflies nor pollen: just dust motes drifting down. Snow falls on Mt. Silver.
+  if (state.arena === 'cave' || state.arena === 'peak') {
+    const snowing = state.arena === 'peak';
+    for (let k = 0; k < (snowing ? 18 : 10); k++) {
+      const dot = scene.add.circle(0, 0, snowing ? 0.9 : 0.6, snowing ? 0xffffff : 0xcfc4b8, snowing ? 0.85 : 0.5).setDepth(AIR_DEPTH);
       const fall = () => {
         const p = project(origin, rnd.realInRange(0, state.width), rnd.realInRange(0, state.height));
         dot.setPosition(p.x, p.y - rnd.between(30, 60)).setAlpha(0);

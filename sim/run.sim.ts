@@ -31,12 +31,14 @@ it('run report', () => {
     `${logs.length} runs (${trios.length} starter trios × ${RUNS}) · **runs won: ${pct(won.length / logs.length)}** · ` +
       `avg battles per run ${avg(logs.map((l) => l.battles)).toFixed(1)} · avg Pokémon lost per run ${avg(logs.map((l) => l.fainted)).toFixed(2)}`,
     '',
+    `Runs that also beat Johto (carried on with the same team): **${pct(logs.filter((l) => l.cleared.includes('johto')).length / logs.length)}** of all runs, ${pct(logs.filter((l) => l.cleared.includes('johto')).length / Math.max(1, won.length))} of Kanto champions.`,
+    '',
   );
 
   // Where runs end.
   lines.push('## Where runs fail', '', '| Floor | Node | Runs ending here | Share of all runs | Cause: defeat / trust 0 / no Pokémon left |', '|---|---|---|---|---|');
   for (let f = 0; f < FLOORS; f++) {
-    const here = logs.filter((l) => !l.won && l.endFloor === f);
+    const here = logs.filter((l) => !l.won && l.endRegion === 'kanto' && l.endFloor === f);
     if (!here.length) continue;
     const kinds = [...new Set(here.map((l) => l.endKind))].join(', ');
     const by = (c: RunLog['cause']) => here.filter((l) => l.cause === c).length;
@@ -44,10 +46,23 @@ it('run report', () => {
   }
   lines.push('');
 
+  // Johto, for the Kanto champions who carried on.
+  const inJohto = logs.filter((l) => l.won);
+  if (inJohto.length) {
+    lines.push('## Johto (Kanto champions carrying on)', '', '| Floor | Runs ending here | Avg level (top 3) | Avg trust |', '|---|---|---|---|');
+    for (let f = 0; f < FLOORS; f++) {
+      const ended = inJohto.filter((l) => !l.cleared.includes('johto') && l.endRegion === 'johto' && l.endFloor === f).length;
+      const snaps = inJohto.map((l) => l.floors.find((s) => s.region === 'johto' && s.floor === f)).filter((s): s is NonNullable<typeof s> => !!s);
+      if (!snaps.length && !ended) continue;
+      lines.push(`| ${f + 1} | ${ended} | ${avg(snaps.map((s) => s.level)).toFixed(2)} | ${avg(snaps.map((s) => s.trust)).toFixed(1)} |`);
+    }
+    lines.push('');
+  }
+
   // Progression per floor (runs still alive when leaving the floor).
   lines.push('## Progression per floor (runs still going)', '', '| Floor | Runs reaching it | Avg level (top 3) | Avg XP (top 3) | Avg trust | Avg ₽ | Avg PC size |', '|---|---|---|---|---|---|---|');
   for (let f = 0; f < FLOORS; f++) {
-    const snaps = logs.map((l) => l.floors.find((s) => s.floor === f)).filter((s): s is NonNullable<typeof s> => !!s);
+    const snaps = logs.map((l) => l.floors.find((s) => s.region === 'kanto' && s.floor === f)).filter((s): s is NonNullable<typeof s> => !!s);
     if (!snaps.length) continue;
     lines.push(
       `| ${f + 1} | ${pct(snaps.length / logs.length)} | ${avg(snaps.map((s) => s.level)).toFixed(2)} | ${avg(snaps.map((s) => s.xp)).toFixed(1)} | ${avg(snaps.map((s) => s.trust)).toFixed(1)} | ${avg(snaps.map((s) => s.money)).toFixed(0)} | ${avg(snaps.map((s) => s.pcSize)).toFixed(1)} |`,

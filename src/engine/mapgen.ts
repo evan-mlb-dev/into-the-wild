@@ -2,8 +2,9 @@ import { DIRECTIONS, isSolid, samePos, step } from './grid';
 import { ARCHETYPES } from './archetypes';
 import { DEFAULT_SQUAD, memberMaxHp, memberMoveSlots, memberMovement, type BoxEntry } from './pc';
 import { regionOf, type RegionId } from './regions';
-import { speciesOf, WILD_EVOLUTIONS } from './species';
-import type { Arena, GameState, Position, Reinforcement, Structure, Terrain, Tile, Unit } from './types';
+import { PROTECTED_SPECIES, speciesOf, WILD_EVOLUTIONS } from './species';
+import { startEvent } from './events';
+import type { Arena, EventKind, ObjectiveKind, GameState, Position, Reinforcement, Structure, Terrain, Tile, Unit } from './types';
 
 /**
  * Seeded random mission generator. Keeps every map coherent and comparably hard:
@@ -97,13 +98,27 @@ export const BOSS_ARENAS: Readonly<
   // One Geodude at most to open with, and only a small miners' hamlet in the cave: they shell buildings hard.
   golem: { arena: 'cave', escorts: ['geodude'], opening: 1, village: { min: 2, max: 3 } },
   gyarados: { arena: 'pond', escorts: ['magikarp'], opening: 1 },
+  // Johto: Ampharos shines from the Olivine lighthouse on the coast; Tyranitar rules Mt. Silver.
+  ampharos: { arena: 'coast', escorts: ['mareep'], opening: 1 },
+  tyranitar: { arena: 'peak', escorts: ['larvitar'], opening: 1, village: { min: 3, max: 4 } },
 };
 
 function terrainLayout(rng: Rng, arena?: Arena): Terrain[] {
   const terrain: Terrain[] = Array.from({ length: SIZE * SIZE }, () => 'plain');
   const free = (p: Position) => terrain[idx(p)] === 'plain';
-  // A cave: bare rock floor, no water nor grass (pillars come with the mountains).
-  if (arena === 'cave') return terrain;
+  // A cave or a snowy peak: bare floor, no water nor grass (pillars come with the mountains).
+  if (arena === 'cave' || arena === 'peak') return terrain;
+  if (arena === 'coast') {
+    // The sea along the east edge, a few tufts of beach grass.
+    for (let y = 0; y < SIZE; y++) {
+      terrain[idx({ x: SIZE - 1, y })] = 'water';
+      if (rng.chance(0.45)) terrain[idx({ x: SIZE - 2, y })] = 'water';
+    }
+    for (let i = 0, n = rng.int(1, 2); i < n; i++) {
+      for (const p of blob(rng, { x: rng.int(0, 4), y: rng.int(0, 7) }, rng.int(2, 3), free)) terrain[idx(p)] = 'grass';
+    }
+    return terrain;
+  }
   if (arena === 'pond') {
     // A big pond fills the middle, reeds all around.
     for (const p of blob(rng, { x: rng.int(3, 4), y: rng.int(3, 4) }, rng.int(11, 15), free)) terrain[idx(p)] = 'water';
@@ -129,14 +144,14 @@ function terrainLayout(rng: Rng, arena?: Arena): Terrain[] {
 function placeMountains(rng: Rng, terrain: Terrain[], arena?: Arena): void {
   const edge = (p: Position) => p.x === 0 || p.y === 0 || p.x === SIZE - 1 || p.y === SIZE - 1;
   const nearEdge = (p: Position) => p.x <= 1 || p.y <= 1 || p.x >= SIZE - 2 || p.y >= SIZE - 2;
-  if (arena === 'cave') {
-    // Rock pillars scattered across the cave floor, away from the squad's side.
+  if (arena === 'cave' || arena === 'peak') {
+    // Rock pillars scattered across the floor, away from the squad's side.
     for (let i = 0, n = rng.int(2, 3); i < n; i++) {
       const p = { x: rng.int(1, 6), y: rng.int(1, 4) };
       if (terrain[idx(p)] === 'plain') terrain[idx(p)] = 'rock';
     }
   }
-  for (let i = 0, n = arena === 'cave' ? rng.int(3, 4) : rng.int(2, 3); i < n; i++) {
+  for (let i = 0, n = arena === 'cave' || arena === 'peak' ? rng.int(3, 4) : rng.int(2, 3); i < n; i++) {
     const seeds = all().filter((p) => edge(p) && terrain[idx(p)] === 'plain');
     if (!seeds.length) return;
     // Corners first: ranges usually sit at the extremities.
@@ -301,6 +316,8 @@ export interface MissionOptions {
   /** Region trust carried over from the run. */
   readonly trust?: number;
   readonly maxTrust?: number;
+  /** Partners the player could still recruit (rescue objective, Poké Ball drops). */
+  readonly recruitable?: readonly string[];
 }
 
 /** Turns over which a boss fight's reinforcements are spread. */
@@ -418,7 +435,108 @@ function attempt(seed: number, tries: number, squad: readonly BoxEntry[], option
     reinforcements,
     ...(arena ? { arena: arena.arena } : {}),
   };
-  return connected(state) && noDeadEnds(state) ? state : null;
+  if (!connected(state) || !noDeadEnds(state)) return null;
+  return options.boss ? state : extras(rng, state, options);
+}
+
+/** Share of regular battles with an environmental event. */
+const EVENT_CHANCE = 0.3;
+/** Share of regular battles with a Poké Ball lying somewhere out of the way. */
+const POKEBALL_CHANCE = 0.06;
+const EVENTS_BY_REGION: Record<RegionId, readonly EventKind[]> = {
+  kanto: ['tide', 'storm', 'wind'],
+  johto: ['wildfire', 'rockfall', 'storm'],
+};
+
+/** Secondary objective, environmental event and Poké Ball drop of a regular battle. */
+function extras(rng: Rng, state: GameState, options: MissionOptions): GameState {
+  let s: GameState = { ...state, ...chooseObjective(rng, state, options) };
+  if (rng.chance(EVENT_CHANCE)) {
+    const kinds = EVENTS_BY_REGION[options.region ?? 'kanto'];
+    let kind = rng.pick(kinds);
+    if (kind === 'wildfire' && !s.tiles.some((t) => t.terrain === 'grass')) kind = 'storm';
+    s = { ...s, event: startEvent(s, kind, Math.floor(rng.next() * 1e9)) };
+  }
+  if (rng.chance(POKEBALL_CHANCE)) {
+    // Out of the way: on the edges, away from the squad and from the wild Pokémon's arrival tiles.
+    const spots = all().filter(
+      (p) => (p.x === 0 || p.x === SIZE - 1 || p.y === 2) && p.y >= 2 && p.y <= 4 && !inSpawnZone(p) && !isSolid(s, p) && s.tiles[idx(p)]?.terrain !== 'water' && !s.units.some((u) => samePos(u.pos, p)),
+    );
+    const recruits = options.recruitable ?? [];
+    if (spots.length) {
+      const pokemon = recruits.length > 0 && rng.chance(0.5);
+      s = { ...s, pokeball: { pos: rng.pick(spots), reward: pokemon ? 'pokemon' : 'move', ...(pokemon ? { species: rng.pick(recruits) } : {}) } };
+    }
+  }
+  return s;
+}
+
+function chooseObjective(rng: Rng, state: GameState, options: MissionOptions): Partial<GameState> {
+  const d = Math.max(0, options.difficulty ?? 0);
+  const money = 25 + 5 * d;
+  const free = (p: Position) => !isSolid(state, p) && state.tiles[idx(p)]?.terrain !== 'water' && !state.units.some((u) => samePos(u.pos, p));
+  const recruits = options.recruitable ?? [];
+  const wild = state.units.filter((u) => u.side === 'wild');
+  const kinds: [ObjectiveKind, number][] = [
+    ['protect', 3],
+    ['rescue', recruits.length ? 1 : 0],
+    ['flawless', 2],
+    ['intact', 2],
+    ['landmark', (state.structures ?? []).length ? 2 : 0],
+    ['block', 2],
+    ['hunter', 2],
+    ['leader', wild.some((u) => WILD_EVOLUTIONS[u.species] || Object.values(WILD_EVOLUTIONS).includes(u.species)) ? 2 : 0],
+  ];
+  let roll = rng.next() * kinds.reduce((t, [, w]) => t + w, 0);
+  const kind = kinds.find(([, w]) => (roll -= w) < 0)?.[0] ?? 'flawless';
+  const tally = { tally: { playerDamage: 0, buildingDamage: 0, wildKOs: 0, blocked: 0 } };
+  switch (kind) {
+    case 'protect': {
+      // Someone from the village wandered out: they stand among the houses.
+      const spots = all().filter((p) => p.y >= 3 && p.y <= 5 && free(p));
+      if (!spots.length) break;
+      const species = rng.pick(PROTECTED_SPECIES);
+      const pos = rng.pick(spots);
+      const hp = speciesOf(species).hp;
+      return {
+        ...tally,
+        units: [...state.units, { id: 'npc', species, side: 'neutral', pos, hp, maxHp: hp, movement: 0 }],
+        objective: { kind, target: 'npc', species, reward: { money, candy: true } },
+      };
+    }
+    case 'rescue': {
+      const spots = all().filter((p) => p.y >= 2 && p.y <= 3 && !inSpawnZone(p) && free(p));
+      if (!spots.length) break;
+      return { ...tally, objective: { kind, pos: rng.pick(spots), species: rng.pick(recruits), byTurn: 3, reward: { money: Math.round(money / 2), recruit: true } } };
+    }
+    case 'landmark': {
+      const b = rng.pick(state.structures ?? []);
+      return { ...tally, objective: { kind, target: b.id, reward: { money, trust: 1 } } };
+    }
+    case 'leader': {
+      // The strongest wild Pokémon on the field leads the pack (evolving one if needed).
+      const evolved = wild.find((u) => Object.values(WILD_EVOLUTIONS).includes(u.species));
+      const lead = evolved ?? wild.find((u) => WILD_EVOLUTIONS[u.species])!;
+      const species = evolved ? lead.species : WILD_EVOLUTIONS[lead.species]!;
+      const hp = speciesOf(species).hp;
+      return {
+        ...tally,
+        units: state.units.map((u) => (u.id === lead.id ? { ...u, species, hp, maxHp: hp } : u)),
+        objective: { kind, target: lead.id, byTurn: 3, reward: { money: Math.round(money * 1.6) } },
+      };
+    }
+    case 'flawless':
+      return { ...tally, objective: { kind, reward: { money: Math.round(money * 1.6) } } };
+    case 'intact':
+      return { ...tally, objective: { kind, reward: { money, trust: 1 } } };
+    case 'block':
+      return { ...tally, objective: { kind, count: 2, reward: { money } } };
+    case 'hunter': {
+      const total = wild.length + (state.reinforcements ?? []).length;
+      return { ...tally, objective: { kind, count: Math.max(3, Math.round(total * 0.7)), reward: { money } } };
+    }
+  }
+  return { ...tally, objective: { kind: 'flawless', reward: { money: Math.round(money * 1.6) } } };
 }
 
 /** A random but reproducible mission for `seed`. */

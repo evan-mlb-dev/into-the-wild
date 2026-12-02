@@ -1,3 +1,4 @@
+import { checkRescue } from './objectives';
 import { computeDamage, damageStructure, dealDamage, type DamageSource, type Effectiveness } from './damage';
 import { DIRECTIONS, getUnit, inBounds, isSolid, samePos, step, structureAt, tileAt, unitAt, updateUnit } from './grid';
 import { knownMoves, MOVES, movesOf, type MoveDef, type MoveId } from './moves';
@@ -32,6 +33,8 @@ export type Effect =
   | { readonly kind: 'flip'; readonly at: Position; readonly by?: string }
   /** The unit on `at` moves to `to` (dash, leap). */
   | { readonly kind: 'relocate'; readonly at: Position; readonly to: Position; readonly leap?: boolean; readonly by?: string }
+  /** Lava embers glow on the tile (Slugma). */
+  | { readonly kind: 'embers'; readonly at: Position; readonly by?: string }
   /** The unit on the tile gains a buff (Acid Armor, Dragon Dance). */
   | { readonly kind: 'buff'; readonly at: Position; readonly buff: 'invulnerable' | 'dance'; readonly by?: string };
 
@@ -70,10 +73,13 @@ export type BattleEvent =
   /** A shield was raised, or broke on a hit it cancelled. */
   | { readonly kind: 'shield'; readonly unitId?: string; readonly structureId?: string; readonly broken: boolean }
   | { readonly kind: 'flip'; readonly unitId: string }
+  | { readonly kind: 'embers'; readonly at: Position }
   | { readonly kind: 'buff'; readonly unitId: string; readonly buff: 'invulnerable' | 'dance' };
 
 /** Damage taken when pushed or pulled into water: 1 for Pokémon weak to Water (Fire, Rock, Ground...). */
 export const SPLASH_DAMAGE = 1;
+/** Rounds lava embers keep glowing. */
+export const EMBER_TURNS = 2;
 /** Extra damage of Earthshaker when a foe is knocked into a mountain. */
 export const EARTHSHAKER_DAMAGE = 1;
 /** Damage sent back by Retaliate. */
@@ -179,7 +185,9 @@ export function resolveMove(state: GameState, unitId: string, moveId: MoveId, ta
     const victim = unitAt(state, e.at);
     const extra =
       e.amount > 0 && victim && victim.side !== unit.side
-        ? (passive === 'static-charge' && statusOf(victim, 'paralyzed') > 0 ? 1 : 0) + (passive === 'guard-dog' && threatens(state, victim) ? 1 : 0)
+        ? (passive === 'static-charge' && statusOf(victim, 'paralyzed') > 0 ? 1 : 0) +
+          (passive === 'guard-dog' && threatens(state, victim) ? 1 : 0) +
+          (passive === 'pack' && packNearby(state, unit, victim.pos) ? 1 : 0)
         : 0;
     return { ...e, amount: e.amount + extra, by: unitId, contact };
   });
@@ -216,6 +224,13 @@ function widen(state: GameState, unit: Unit, move: MoveDef, target: Position, ef
     for (const side of SIDEWAYS[dir]) strike(hit, step(hit.at, side), dir);
   }
   return [...effects, ...extra];
+}
+
+/** Pack Hunter: another pack member of the attacker's side stands next to the target. */
+function packNearby(state: GameState, attacker: Unit, at: Position): boolean {
+  return state.units.some(
+    (u) => u.hp > 0 && u.id !== attacker.id && u.side === attacker.side && passiveOf(u.species) === 'pack' && manhattan(u.pos, at) === 1,
+  );
 }
 
 /** True if the enemy's telegraphed attack would hit a standing building (Guard Dog). */
@@ -322,6 +337,7 @@ function patternEffects(state: GameState, unit: Unit, move: MoveDef, dir: Direct
         }
       }
       if (move.terrain) effects.push({ kind: 'terrain', at: target, terrain: move.terrain });
+      if (move.embers) effects.push({ kind: 'embers', at: target });
       return effects;
     }
     case 'around':
@@ -428,6 +444,12 @@ export function applyEffects(state: GameState, effects: readonly Effect[]): { st
           s = dealDamage(s, wet.id, splash);
           events.push({ kind: 'damage', unitId: wet.id, amount: splash, hp: getUnit(s, wet.id).hp, effectiveness: 'neutral', reducedBy: null, cause: 'splash' });
         }
+        continue;
+      }
+      case 'embers': {
+        if (isSolid(s, e.at) || tileAt(s, e.at)?.terrain === 'water') continue;
+        s = { ...s, embers: [...(s.embers ?? []).filter((x) => !samePos(x.pos, e.at)), { pos: e.at, turns: EMBER_TURNS }] };
+        events.push({ kind: 'embers', at: e.at });
         continue;
       }
       case 'relocate': {
@@ -597,7 +619,7 @@ export function applyEffects(state: GameState, effects: readonly Effect[]): { st
   const fire = spreadWildfire(s);
   s = fire.state;
   for (const b of fire.burned) events.push({ kind: 'status', unitId: b.unitId, status: 'burn', turns: b.turns, immune: b.immune });
-  return { state: releaseBinds(s), events };
+  return { state: checkRescue(releaseBinds(s)), events };
 }
 
 export function canAct(state: GameState, unitId: string): boolean {

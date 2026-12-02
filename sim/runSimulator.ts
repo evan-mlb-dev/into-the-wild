@@ -15,7 +15,9 @@ import {
   applyBattle,
   availableNodes,
   chooseStarters,
+  continueToRegion,
   createRun,
+  nextRegion,
   encounterFor,
   enterNode,
   evolve,
@@ -35,6 +37,7 @@ import {
 import { simulateBattle } from './simulator';
 
 export interface FloorSnapshot {
+  readonly region: string;
   readonly floor: number;
   /** Average level and XP of the 3 strongest Pokémon of the PC when leaving the floor. */
   readonly level: number;
@@ -49,6 +52,7 @@ export interface RunLog {
   readonly won: boolean;
   /** Floor of the node where the run ended (the legendary's floor when won). */
   readonly endFloor: number;
+  readonly endRegion: string;
   readonly endKind: RunNode['kind'] | null;
   readonly cause: 'won' | 'defeat' | 'trust' | 'wiped' | 'stuck';
   readonly floors: FloorSnapshot[];
@@ -56,6 +60,8 @@ export interface RunLog {
   readonly fainted: number;
   /** Final squad species (evolved forms). */
   readonly finalSquad: readonly string[];
+  /** Regions whose legendary was beaten during the run. */
+  readonly cleared: readonly string[];
 }
 
 const strongest = (run: RunState) => [...run.pc].sort((a, b) => b.xp - a.xp).slice(0, 3);
@@ -136,7 +142,15 @@ export function simulateRun(seed: number, starters: readonly string[]): RunLog {
   let last: RunNode | null = null;
   let cause: RunLog['cause'] = 'stuck';
 
-  for (let step = 0; step < 40 && run.status === 'active'; step++) {
+  const cleared: string[] = [];
+  for (let step = 0; step < 80 && run.status !== 'lost'; step++) {
+    // Beat a legendary: carry on into the next region if there is one.
+    if (run.status === 'won') {
+      cleared.push(run.region);
+      const next = nextRegion(run.region);
+      if (!next) break;
+      run = continueToRegion(run, next);
+    }
     const options = availableNodes(run);
     if (!options.length) break;
     const node = [...options].sort((a, b) => nodeScore(run, b) - nodeScore(run, a))[0]!;
@@ -168,6 +182,7 @@ export function simulateRun(seed: number, starters: readonly string[]): RunLog {
 
     const top = strongest(run);
     floors.push({
+      region: run.region,
       floor: node.floor,
       level: top.reduce((t, p) => t + levelOf(p.xp), 0) / Math.max(1, top.length),
       xp: top.reduce((t, p) => t + p.xp, 0) / Math.max(1, top.length),
@@ -176,11 +191,14 @@ export function simulateRun(seed: number, starters: readonly string[]): RunLog {
       pcSize: run.pc.length,
     });
   }
-  if (run.status === 'won') cause = 'won';
+  if (run.status === 'won' && !cleared.includes(run.region)) cleared.push(run.region);
+  if (cleared.length) cause = run.status === 'lost' ? cause : 'won';
   return {
     starters,
-    won: run.status === 'won',
+    cleared,
+    won: cleared.includes('kanto'),
     endFloor: last?.floor ?? 0,
+    endRegion: run.region,
     endKind: last?.kind ?? null,
     cause,
     floors,

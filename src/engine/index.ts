@@ -23,3 +23,5 @@ export * from './deploy';
 export * from './statuses';
 export * from './talents';
 export * from './levelup';
+export * from './objectives';
+export * from './events';

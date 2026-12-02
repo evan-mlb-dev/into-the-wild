@@ -29,6 +29,10 @@ import {
   getUnit,
   isValidTarget,
   lineDirection,
+  resolveEvent,
+  EVENT_INFO,
+  objectiveStatus,
+  objectiveText,
   OPPOSITE,
   type Terrain,
   MOVES,
@@ -58,8 +62,9 @@ import {
 } from '../engine';
 import { addAmbientLife } from '../render/ambient';
 import { playMoveVfx } from '../render/vfx';
+import { portraitKey } from '../render/pmdSprites';
 import { bakeMountainTextures, MOUNTAIN_ORIGIN, mountainTextureKey } from '../render/mountains';
-import { bakeHouseTextures, HOUSE_ORIGIN, houseState, houseTextureKey, houseTop } from '../render/houses';
+import { bakeHouseTextures, HOUSE_ORIGIN, houseState, houseTextureKey, houseTop, type HouseLook } from '../render/houses';
 import { drawBoard } from '../render/board';
 import {
   depthOf,
@@ -166,6 +171,15 @@ export class BattleScene extends Phaser.Scene {
   private aimG!: Phaser.GameObjects.Graphics;
   private readonly structureViews = new Map<string, { image: Phaser.GameObjects.Image; bar: HealthBar; bubble: Phaser.GameObjects.Graphics }>();
   private boardImage: Phaser.GameObjects.Image | undefined;
+  /** Glowing lava embers (Slugma). */
+  private embersG!: Phaser.GameObjects.Graphics;
+  /** Bonus objective and event lines (top-right). */
+  private missionText!: Phaser.GameObjects.Text;
+  /** Cage bars, Poké Ball, leader and landmark markers, event warnings. */
+  private propsG!: Phaser.GameObjects.Graphics;
+  private cageImage: Phaser.GameObjects.Image | undefined;
+  /** Pick-ups already announced with a floating label. */
+  private announced = new Set<string>();
   private trust!: TrustMeter;
   /** Trust left after the action being previewed, if it would cost any. */
   private trustPreview: number | null = null;
@@ -207,13 +221,15 @@ export class BattleScene extends Phaser.Scene {
     this.hovered = null;
     this.busy = false;
     this.over = false;
+    this.announced = new Set();
+    this.cageImage = undefined;
     this.previewLabels = [];
     this.intentLabels = [];
     this.lastMove = null;
     // A darker backdrop inside Golem's cave.
-    this.cameras.main.setBackgroundColor(this.state.arena === 'cave' ? 0x0e0d0f : 0x1b1f2a);
+    this.cameras.main.setBackgroundColor(this.state.arena === 'cave' ? 0x0e0d0f : this.state.arena === 'peak' ? 0x1f2733 : 0x1b1f2a);
     this.boardImage = drawBoard(this, this.state, ORIGIN, GAME_WIDTH, GAME_HEIGHT);
-    bakeHouseTextures(this, this.state.structures ?? []);
+    bakeHouseTextures(this, this.state.structures ?? [], (b) => this.lookOf(b));
     for (const b of this.state.structures ?? []) this.spawnStructure(b);
     addAmbientLife(this, this.state, ORIGIN, 1.6, WATER_DIP);
     // Impassable mountains, depth-sorted like houses.
@@ -225,6 +241,7 @@ export class BattleScene extends Phaser.Scene {
       this.add.image(p.x, p.y, mountainTextureKey(i * 7 + pos.y)).setOrigin(MOUNTAIN_ORIGIN.x, MOUNTAIN_ORIGIN.y).setDepth(depthOf(pos, 3));
     });
     this.overlay = this.add.graphics().setDepth(1);
+    this.embersG = this.add.graphics().setDepth(1.5);
     this.arrows = this.add.graphics().setDepth(UI_DEPTH - 5);
     this.groundArrows = this.add.graphics().setDepth(3);
     this.intentsG = this.add.graphics().setDepth(2);
@@ -267,6 +284,15 @@ export class BattleScene extends Phaser.Scene {
       .text(GAME_WIDTH - 8, 58, this.node ? `${NODE_LABEL[this.node.kind].toUpperCase()} · FLOOR ${this.node.floor + 1}` : this.seed === null ? 'DEMO MISSION' : `MAP #${this.seed}`, textStyle(7, '#8a95a8'))
       .setOrigin(1, 0)
       .setDepth(UI_DEPTH + 10);
+    // Bonus objective and environmental event, under the turn counter.
+    this.missionText = this.add.text(GAME_WIDTH - 8, 70, '', textStyle(7, '#c8cdd8', { align: 'right', wordWrap: { width: 150 } })).setOrigin(1, 0).setDepth(UI_DEPTH + 10);
+    // Cage, Poké Ball and markers drawn on the board.
+    this.propsG = this.add.graphics().setDepth(UI_DEPTH - 7);
+    const cage = this.state.objective?.kind === 'rescue' ? this.state.objective : undefined;
+    if (cage?.pos && cage.species) {
+      const p = surfaceAt(this.state, ORIGIN, cage.pos);
+      this.cageImage = this.add.image(p.x, p.y - 12, portraitKey(cage.species)).setDisplaySize(18, 18).setDepth(depthOf(cage.pos, 4));
+    }
 
     // Bottom-right: hovered tile, with the hovered unit's card above it.
     this.tileInfo = new TileInfo(this, GAME_WIDTH - 8, GAME_HEIGHT - 8).setDepth(UI_DEPTH + 10);
@@ -370,7 +396,7 @@ export class BattleScene extends Phaser.Scene {
   private spawnUnit(u: Unit): void {
     const p = surfaceAt(this.state, ORIGIN, u.pos);
     const tier = speciesInfo(u.species).tier;
-    const ringColor = u.side === 'player' ? 0x6fb7ff : tier === 'legendary' ? 0xffd25a : tier === 'boss' ? 0xb07cff : u.alpha ? 0xffc83d : 0xff6a5c;
+    const ringColor = u.side === 'player' ? 0x6fb7ff : u.side === 'neutral' ? 0x5fd34a : tier === 'legendary' ? 0xffd25a : tier === 'boss' ? 0xb07cff : u.alpha ? 0xffc83d : 0xff6a5c;
     const ring = this.add.ellipse(0, 0, TILE_W * 0.55, TILE_H * 0.5).setStrokeStyle(u.alpha ? 2 : 1.5, ringColor, 0.9);
     const shadow = this.add.ellipse(0, 0, TILE_W * 0.38, TILE_H * 0.3, 0x000000, 0.35);
     // Team-colored footing: blue for your Pokémon, red for wild ones.
@@ -382,7 +408,7 @@ export class BattleScene extends Phaser.Scene {
     const bindFront = this.add.graphics().setVisible(false);
     const aura = this.add.graphics();
     const container = this.add.container(p.x, p.y, [footing, shadow, ring, bindBack, sprite, ripple, bindFront, aura]).setDepth(depthOf(u.pos, 5));
-    const bar = new HealthBar(this, u.hp, u.maxHp, speciesOf(u.species), u.side).setDepth(UI_DEPTH);
+    const bar = new HealthBar(this, u.hp, u.maxHp, speciesOf(u.species), u.side === 'neutral' ? undefined : u.side).setDepth(UI_DEPTH);
     const anims = getManifest(this, u.species).anims;
     const head = Math.min(anims.Idle?.headY ?? -24, anims.Walk?.headY ?? -24);
     this.tweens.add({ targets: ripple, scaleX: 1.15, scaleY: 1.15, alpha: 0.4, duration: 700, yoyo: true, repeat: -1 });
@@ -414,17 +440,17 @@ export class BattleScene extends Phaser.Scene {
   private spawnStructure(b: Structure): void {
     const p = gridToScreen(ORIGIN, b.pos);
     const image = this.add
-      .image(p.x, p.y, houseTextureKey(b, houseState(b)))
+      .image(p.x, p.y, houseTextureKey(b, houseState(b), this.lookOf(b)))
       .setOrigin(HOUSE_ORIGIN.x, HOUSE_ORIGIN.y)
       .setDepth(depthOf(b.pos, 3));
     // Yellow, and only shown when hovering the building or previewing a hit on it.
     const bar = new HealthBar(this, b.hp, b.maxHp, {}, undefined, true).setDepth(UI_DEPTH - 1);
-    bar.follow(p.x, p.y - houseTop(b.kind) - 3);
+    bar.follow(p.x, p.y - houseTop(this.lookOf(b)) - 3);
     bar.setVisible(false);
     // Aqua Ring bubble, shown while the building is shielded.
     const bubble = this.add.graphics().setDepth(depthOf(b.pos, 3.5)).setVisible(false);
-    bubble.fillStyle(0x7fd0ff, 0.18).fillEllipse(p.x, p.y - houseTop(b.kind) / 2, TILE_W * 0.85, houseTop(b.kind) + 14);
-    bubble.lineStyle(1.5, 0xbfe8ff, 0.9).strokeEllipse(p.x, p.y - houseTop(b.kind) / 2, TILE_W * 0.85, houseTop(b.kind) + 14);
+    bubble.fillStyle(0x7fd0ff, 0.18).fillEllipse(p.x, p.y - houseTop(this.lookOf(b)) / 2, TILE_W * 0.85, houseTop(this.lookOf(b)) + 14);
+    bubble.lineStyle(1.5, 0xbfe8ff, 0.9).strokeEllipse(p.x, p.y - houseTop(this.lookOf(b)) / 2, TILE_W * 0.85, houseTop(this.lookOf(b)) + 14);
     this.structureViews.set(b.id, { image, bar, bubble });
   }
 
@@ -457,12 +483,12 @@ export class BattleScene extends Phaser.Scene {
       }).then(() => bit.destroy());
     }
     const label = this.add
-      .text(p.x, p.y - houseTop(b.kind) - 10, `-${amount}\nTRUST`, textStyle(8, '#ffd25a', { fontStyle: 'bold', align: 'center', stroke: '#0b0d12', strokeThickness: 2 }))
+      .text(p.x, p.y - houseTop(this.lookOf(b)) - 10, `-${amount}\nTRUST`, textStyle(8, '#ffd25a', { fontStyle: 'bold', align: 'center', stroke: '#0b0d12', strokeThickness: 2 }))
       .setOrigin(0.5, 1)
       .setDepth(UI_DEPTH + 1);
     void this.tween({ targets: label, y: label.y - 12, alpha: 0, delay: 350, duration: 450 }).then(() => label.destroy());
 
-    view.image.setTexture(houseTextureKey(b, houseState({ ...b, hp })));
+    view.image.setTexture(houseTextureKey(b, houseState({ ...b, hp }), this.lookOf(b)));
     if (hp <= 0) {
       void this.tween({ targets: view.bar, alpha: 0, delay: 300, duration: 300 });
       for (let i = 0; i < 4; i++) {
@@ -789,6 +815,20 @@ export class BattleScene extends Phaser.Scene {
     await this.banner('ENEMY TURN', '#ff6a5c');
 
     if (!initial) {
+      // The environment strikes first (marked tiles), then the wild Pokémon's telegraphed attacks.
+      if (this.state.event) {
+        const { state: struck, events } = resolveEvent(this.state);
+        if (events.length) await this.banner(EVENT_INFO[this.state.event.kind].name.toUpperCase(), '#ffd25a');
+        this.state = struck;
+        for (const e of events) await this.playEvent(e);
+        for (const u of this.state.units) {
+          const v = this.views.get(u.id);
+          if (u.hp <= 0 && v) this.knockOut(u.id, v);
+        }
+        this.refreshUnitStates();
+        this.drawOverlay();
+        if (this.checkEnd()) return;
+      }
       for (const intent of this.state.intents ?? []) await this.runIntent(intent);
       this.state = { ...this.state, intents: [] };
       if (this.checkEnd(true)) return;
@@ -974,10 +1014,10 @@ export class BattleScene extends Phaser.Scene {
   private finishRunBattle(won: boolean): void {
     const run = getRun(this);
     if (!run || !this.node) return;
-    const { run: after, money, offers, fainted } = applyBattle(run, this.node, this.state, won);
+    const { run: after, money, offers, fainted, bonus } = applyBattle(run, this.node, this.state, won);
     setRun(this, after);
     if (after.status !== 'active') this.scene.start('choice', { mode: 'end' } satisfies ChoiceSetup);
-    else this.scene.start('choice', { mode: 'reward', node: this.node, money, offers, fainted } satisfies ChoiceSetup);
+    else this.scene.start('choice', { mode: 'reward', node: this.node, money, offers, fainted, bonus } satisfies ChoiceSetup);
   }
 
   /** Debug menu: end the battle right now. */
@@ -1207,6 +1247,12 @@ export class BattleScene extends Phaser.Scene {
       await this.wait(160);
       return;
     }
+    if (e.kind === 'embers') {
+      audio.play('status');
+      this.drawEmbers();
+      await this.wait(150);
+      return;
+    }
     if (e.kind === 'shield') {
       audio.play(e.broken ? 'weakHit' : 'status');
       if (e.unitId) {
@@ -1376,7 +1422,7 @@ export class BattleScene extends Phaser.Scene {
         const p = gridToScreen(ORIGIN, b.pos);
         this.previewLabels.push(
           this.add
-            .text(p.x, p.y - houseTop(b.kind) - 12, `-${before - b.hp}`, textStyle(9, '#ffd25a', { fontStyle: 'bold', stroke: '#0b0d12', strokeThickness: 2 }))
+            .text(p.x, p.y - houseTop(this.lookOf(b)) - 12, `-${before - b.hp}`, textStyle(9, '#ffd25a', { fontStyle: 'bold', stroke: '#0b0d12', strokeThickness: 2 }))
             .setOrigin(0.5, 1)
             .setDepth(UI_DEPTH + 1),
         );
@@ -1571,9 +1617,128 @@ export class BattleScene extends Phaser.Scene {
     g.lineStyle(1, color, alpha).strokePoints(this.diamondPoints(pos), true);
   }
 
+  /** Lava embers: an orange glow with sparks on each tile that burns. */
+  private drawEmbers(): void {
+    const g = this.embersG.clear();
+    for (const e of this.state.embers ?? []) {
+      const c = surfaceAt(this.state, ORIGIN, e.pos);
+      const d = [
+        { x: c.x, y: c.y - TILE_H / 2 + 3 },
+        { x: c.x + TILE_W / 2 - 4, y: c.y },
+        { x: c.x, y: c.y + TILE_H / 2 - 3 },
+        { x: c.x - TILE_W / 2 + 4, y: c.y },
+      ];
+      g.fillStyle(0xff6a1f, 0.22 + 0.12 * e.turns).fillPoints(d.map((p) => new Phaser.Math.Vector2(p.x, p.y)), true);
+      g.lineStyle(1, 0xffb347, 0.8).strokePoints(d.map((p) => new Phaser.Math.Vector2(p.x, p.y)), true);
+      for (const [dx, dy] of [[-6, 1], [4, -3], [7, 3], [-2, 5]] as const) g.fillStyle(0xffe08a).fillRect(c.x + dx, c.y + dy, 1, 1);
+    }
+  }
+
+  /** Objective and event: the HUD lines, the props on the board and the tiles the event will hit. */
+  private drawMission(): void {
+    const s = this.state;
+    const lines: string[] = [];
+    if (s.objective) {
+      const status = objectiveStatus(s);
+      const mark = status === 'done' ? ' ✓' : status === 'failed' ? ' ✗' : '';
+      lines.push(`BONUS · ${objectiveText(s.objective, (sp) => speciesInfo(sp).name)}${mark}`);
+    }
+    if (s.event) {
+      const dir = s.event.kind === 'wind' && s.event.dir ? ` (${s.event.dir})` : '';
+      lines.push(`EVENT · ${EVENT_INFO[s.event.kind].name}${dir}`);
+    }
+    if (s.pokeball && !s.pokeball.picked) lines.push('A Poké Ball lies on the board!');
+    this.missionText.setText(lines.join('\n'));
+    this.missionText.setColor(s.objective && objectiveStatus(s) === 'failed' ? '#8a95a8' : '#ffe066');
+
+    const g = this.propsG.clear();
+    const o0 = s.objective;
+    const diamond = (pos: Position, inset = 3) => {
+      const c = surfaceAt(s, ORIGIN, pos);
+      return [
+        new Phaser.Math.Vector2(c.x, c.y - TILE_H / 2 + inset),
+        new Phaser.Math.Vector2(c.x + TILE_W / 2 - inset, c.y),
+        new Phaser.Math.Vector2(c.x, c.y + TILE_H / 2 - inset),
+        new Phaser.Math.Vector2(c.x - TILE_W / 2 + inset, c.y),
+      ];
+    };
+    // Announce pick-ups once: the Poké Ball, the freed Pokémon.
+    const announce = (key: string, pos: Position | undefined, text: string) => {
+      if (this.announced.has(key) || !pos) return;
+      const who = s.units.find((u) => u.side === 'player' && u.hp > 0 && samePos(u.pos, pos));
+      const v = who && this.views.get(who.id);
+      if (!v) return;
+      this.announced.add(key);
+      audio.play('levelUp');
+      this.floatLabel(v, text, '#ffe066');
+    };
+    if (s.pokeball?.picked) announce('ball', s.pokeball.pos, 'POKÉ BALL!');
+    if (o0?.kind === 'rescue' && objectiveStatus(s) === 'done') announce('cage', o0.pos, 'FREED!');
+
+    // Tiles the event hits next turn.
+    const EVENT_COLOR: Record<string, number> = { tide: 0x4aa3df, storm: 0xffe066, rockfall: 0xa07850, wildfire: 0xff7a2f };
+    for (const pos of s.event?.marked ?? []) {
+      const color = EVENT_COLOR[s.event!.kind] ?? 0xffffff;
+      g.fillStyle(color, 0.25).fillPoints(diamond(pos), true);
+      g.lineStyle(1.5, color, 0.95).strokePoints(diamond(pos), true);
+      const c = surfaceAt(s, ORIGIN, pos);
+      g.fillStyle(color).fillTriangle(c.x - 3, c.y - 1, c.x + 3, c.y - 1, c.x, c.y + 3);
+    }
+    // Cage around the Pokémon to free.
+    const o = s.objective;
+    if (o?.kind === 'rescue' && o.pos) {
+      const freed = objectiveStatus(s) === 'done';
+      this.cageImage?.setVisible(!freed);
+      if (!freed) {
+        const c = surfaceAt(s, ORIGIN, o.pos);
+        g.lineStyle(1.5, 0x8a95a8).strokeRect(c.x - 10, c.y - 22, 20, 20);
+        for (let x = -6; x <= 6; x += 4) g.lineBetween(c.x + x, c.y - 22, c.x + x, c.y - 2);
+      }
+    }
+    // Poké Ball out of the way.
+    if (s.pokeball && !s.pokeball.picked) {
+      const c = surfaceAt(s, ORIGIN, s.pokeball.pos);
+      g.fillStyle(0x0b0d12).fillCircle(c.x, c.y - 4, 5.5);
+      g.fillStyle(0xe8453c).slice(c.x, c.y - 4, 4.5, Math.PI, 0, false).fillPath();
+      g.fillStyle(0xf4f4f4).slice(c.x, c.y - 4, 4.5, 0, Math.PI, false).fillPath();
+      g.lineStyle(1, 0x0b0d12).lineBetween(c.x - 4.5, c.y - 4, c.x + 4.5, c.y - 4);
+      g.fillStyle(0xf4f4f4).fillCircle(c.x, c.y - 4, 1.4);
+    }
+    // Landmark to protect: a star above it. Pack leader: a crown.
+    if (o?.kind === 'landmark') {
+      const b = s.structures?.find((x) => x.id === o.target);
+      if (b && b.hp > 0) {
+        const p = gridToScreen(ORIGIN, b.pos);
+        this.star(g, p.x, p.y - houseTop(this.lookOf(b)) - 8, 0x5fd34a);
+      }
+    }
+    if (o?.kind === 'leader') {
+      const v = this.views.get(o.target ?? '');
+      if (v && objectiveStatus(s) !== 'done') this.star(g, v.container.x, v.container.y + v.barOffset - 10, 0xffc83d);
+    }
+  }
+
+  /** The landmark to protect is drawn as a Pokémon Center. */
+  private lookOf(b: Structure): HouseLook {
+    const o = this.state.objective;
+    return o?.kind === 'landmark' && o.target === b.id ? 'center' : b.kind;
+  }
+
+  private star(g: Phaser.GameObjects.Graphics, x: number, y: number, color: number): void {
+    const pts = Array.from({ length: 10 }, (_, i) => {
+      const a = -Math.PI / 2 + (i * Math.PI) / 5;
+      const r = i % 2 ? 2 : 4.5;
+      return new Phaser.Math.Vector2(x + Math.cos(a) * r, y + Math.sin(a) * r);
+    });
+    g.fillStyle(0x0b0d12).fillCircle(x, y, 5.5);
+    g.fillStyle(color).fillPoints(pts, true);
+  }
+
   private drawOverlay(): void {
     const g = this.overlay;
     g.clear();
+    this.drawEmbers();
+    this.drawMission();
     this.hatchTiles = [];
     this.hatchG.clear();
     this.arrows.clear();

@@ -65,7 +65,8 @@ export type PassiveId =
   | 'volt-switch'
   | 'flash-fire'
   | 'shed-skin'
-  | 'moxie';
+  | 'moxie'
+  | 'pack';
 
 export const PASSIVES: Record<PassiveId, { readonly name: string; readonly description: string }> = {
   retaliate: { name: 'Retaliate', description: 'Hit back for 1 damage when struck in close combat, unless knocked out.' },
@@ -83,6 +84,7 @@ export const PASSIVES: Record<PassiveId, { readonly name: string; readonly descr
   'flash-fire': { name: 'Flash Fire', description: 'No recoil damage, immune to burns.' },
   'shed-skin': { name: 'Shed Skin', description: 'Sheds every status condition when its turn starts.' },
   moxie: { name: 'Moxie', description: '+1 damage for the rest of the battle for each foe it knocks out.' },
+  pack: { name: 'Pack Hunter', description: '+1 damage against a target another pack member stands next to.' },
 };
 
 /** The passive of a species, if any. */
@@ -152,6 +154,41 @@ const DATA: Record<string, SpeciesData> = {
   magikarp: { name: 'Magikarp', types: ['water'], archetype: 'brawler', hpBonus: -1 },
   // Sturdy and armored, but slow.
   geodude: { name: 'Geodude', types: ['rock', 'ground'], archetype: 'artillery', hpBonus: 1, movementBonus: -1, armor: true },
+  // ---- Johto wild Pokémon.
+  sentret: { name: 'Sentret', types: ['normal'], archetype: 'brawler', hpBonus: -1 },
+  teddiursa: { name: 'Teddiursa', types: ['normal'], archetype: 'brawler', hpBonus: 1, movementBonus: -1 },
+  // Water/Ground: shrugs off Electric moves and swims freely.
+  wooper: { name: 'Wooper', types: ['water', 'ground'], archetype: 'brawler' },
+  hoothoot: { name: 'Hoothoot', types: ['normal', 'flying'], archetype: 'skirmisher' },
+  // Hunts in packs: hits harder when another Houndour is next to the prey.
+  houndour: { name: 'Houndour', types: ['dark', 'fire'], archetype: 'skirmisher', passive: 'pack' },
+  mareep: { name: 'Mareep', types: ['electric'], archetype: 'shooter', hpBonus: -1 },
+  ledyba: { name: 'Ledyba', types: ['bug', 'flying'], archetype: 'shooter', hpBonus: -1 },
+  slugma: { name: 'Slugma', types: ['fire'], archetype: 'artillery' },
+  spinarak: { name: 'Spinarak', types: ['bug', 'poison'], archetype: 'support' },
+  pineco: { name: 'Pineco', types: ['bug'], archetype: 'bomber', rarity: 0.3, maxPerMission: 1 },
+  // Only around Tyranitar on Mt. Silver.
+  larvitar: { name: 'Larvitar', types: ['rock', 'ground'], archetype: 'brawler' },
+  furret: { name: 'Furret', types: ['normal'], archetype: 'brawler', hpBonus: -1, evolvedWild: true },
+  ursaring: { name: 'Ursaring', types: ['normal'], archetype: 'brawler', hpBonus: 1, movementBonus: -1, evolvedWild: true },
+  quagsire: { name: 'Quagsire', types: ['water', 'ground'], archetype: 'brawler', evolvedWild: true },
+  noctowl: { name: 'Noctowl', types: ['normal', 'flying'], archetype: 'skirmisher', evolvedWild: true },
+  houndoom: { name: 'Houndoom', types: ['dark', 'fire'], archetype: 'skirmisher', passive: 'pack', evolvedWild: true },
+  flaaffy: { name: 'Flaaffy', types: ['electric'], archetype: 'shooter', hpBonus: -1, evolvedWild: true },
+  ledian: { name: 'Ledian', types: ['bug', 'flying'], archetype: 'shooter', hpBonus: -1, evolvedWild: true },
+  magcargo: { name: 'Magcargo', types: ['fire', 'rock'], archetype: 'artillery', evolvedWild: true },
+  ariados: { name: 'Ariados', types: ['bug', 'poison'], archetype: 'support', evolvedWild: true },
+  forretress: { name: 'Forretress', types: ['bug', 'steel'], archetype: 'bomber', rarity: 0.3, maxPerMission: 1, evolvedWild: true },
+  pupitar: { name: 'Pupitar', types: ['rock', 'ground'], archetype: 'brawler', evolvedWild: true },
+  // ---- Pokémon to protect (secondary objectives): they never act.
+  jigglypuff: { name: 'Jigglypuff', types: ['normal'], archetype: 'support', hpBonus: 1 },
+  slowpoke: { name: 'Slowpoke', types: ['water', 'psychic'], archetype: 'support', hpBonus: 1 },
+  chansey: { name: 'Chansey', types: ['normal'], archetype: 'support', hpBonus: 1 },
+  psyduck: { name: 'Psyduck', types: ['water'], archetype: 'support', hpBonus: 1 },
+  // ---- Johto bosses and legendary.
+  ampharos: { name: 'Ampharos', types: ['electric'], archetype: 'shooter', tier: 'boss', hp: 12, movement: 3 },
+  tyranitar: { name: 'Tyranitar', types: ['rock', 'dark'], archetype: 'artillery', tier: 'boss', hp: 14, movement: 2, armor: true },
+  'ho-oh': { name: 'Ho-Oh', types: ['fire', 'flying'], archetype: 'shooter', tier: 'legendary', hp: 20, movement: 4, barrier: true },
   // Bosses: final-stage Pokémon guarding the route, and the legendary at its end.
   golem: { name: 'Golem', types: ['rock', 'ground'], archetype: 'artillery', tier: 'boss', hp: 10, movement: 2, armor: true },
   gyarados: { name: 'Gyarados', types: ['water', 'flying'], archetype: 'shooter', tier: 'boss', hp: 12, movement: 3 },
@@ -202,7 +239,26 @@ export const WILD_EVOLUTIONS: Readonly<Record<string, string>> = {
   mankey: 'primeape',
   magnemite: 'magneton',
   voltorb: 'electrode',
+  sentret: 'furret',
+  teddiursa: 'ursaring',
+  wooper: 'quagsire',
+  hoothoot: 'noctowl',
+  houndour: 'houndoom',
+  mareep: 'flaaffy',
+  ledyba: 'ledian',
+  slugma: 'magcargo',
+  spinarak: 'ariados',
+  pineco: 'forretress',
+  larvitar: 'pupitar',
 };
+
+/** Pokémon met as someone to protect during a mission. */
+export const PROTECTED_SPECIES = ['jigglypuff', 'slowpoke', 'chansey', 'psyduck'] as const;
+
+/** Johto's wild Pokémon, bosses and legendary. */
+export const JOHTO_WILD = ['sentret', 'teddiursa', 'wooper', 'hoothoot', 'houndour', 'mareep', 'ledyba', 'slugma', 'spinarak', 'pineco'] as const;
+export const JOHTO_BOSSES = ['ampharos', 'tyranitar'] as const;
+export const JOHTO_LEGENDARY = 'ho-oh';
 /** Final-stage bosses (mid-route) and the legendary waiting at the end. */
 export const BOSS_SPECIES = ['golem', 'gyarados'] as const;
 export const LEGENDARY_SPECIES = 'mewtwo';

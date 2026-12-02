@@ -21,6 +21,7 @@ import {
   nextTurn,
   planTurn,
   reachableTiles,
+  resolveEvent,
   resolveIntent,
   startTurn,
   useMove,
@@ -164,6 +165,9 @@ function playerTurn(state: GameState, log: BattleLog): GameState {
 function enemyPhase(state: GameState, log: BattleLog, initial: boolean): { state: GameState; over: boolean } {
   let s = state;
   if (!initial) {
+    // The environment strikes first, then the telegraphed attacks.
+    if (s.event) s = resolveEvent(s).state;
+    if (missionOutcome(s)) return { state: s, over: true };
     for (const intent of s.intents ?? []) {
       const r = resolveIntent(s, intent);
       if (!r) continue;

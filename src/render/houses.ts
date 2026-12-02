@@ -41,9 +41,26 @@ interface Shape {
   readonly scale: number;
 }
 
-const SHAPES: Record<StructureKind, Shape> = {
+/** What a structure looks like: its kind, or the Pokémon Center when it is the landmark to protect. */
+export type HouseLook = StructureKind | 'center';
+
+const SHAPES: Record<HouseLook, Shape> = {
   house: { wallH: 14, roofH: 12, scale: 0.74 },
   manor: { wallH: 22, roofH: 13, scale: 0.84 },
+  center: { wallH: 17, roofH: 8, scale: 0.92 },
+};
+
+/** Pokémon Center colors: white walls, red roof and trim, blue glass. */
+const CENTER = {
+  wallL: 0xf6f3ec,
+  wallR: 0xd6d1c6,
+  trimL: 0xd8463c,
+  trimR: 0xa8322b,
+  roof: { light: 0xe0483d, dark: 0xb23229, line: 0x7e2019 },
+  glass: 0x9fdcf5,
+  glassShine: 0xe2f6ff,
+  glassDark: 0x3d5561,
+  frame: 0x8c96a3,
 };
 
 const v = (p: ScreenPoint) => new Phaser.Math.Vector2(p.x, p.y);
@@ -213,7 +230,112 @@ function drawHouse(g: Phaser.GameObjects.Graphics, kind: StructureKind, roof: Ro
   }
 }
 
-function drawRubble(g: Phaser.GameObjects.Graphics, kind: StructureKind, roof: Roof, seed: number): void {
+/**
+ * The Pokémon Center, as in the games: white walls on a red base, a red hip roof, wide
+ * sliding glass doors and the big Poké Ball sign above them.
+ */
+function drawCenter(g: Phaser.GameObjects.Graphics, damaged: boolean): void {
+  const { wallH, roofH, scale } = SHAPES.center;
+  const c = GROUND;
+  const hw = (TILE_W / 2) * scale;
+  const hh = (TILE_H / 2) * scale;
+  const T = { x: c.x, y: c.y - hh };
+  const R = { x: c.x + hw, y: c.y };
+  const B = { x: c.x, y: c.y + hh };
+  const L = { x: c.x - hw, y: c.y };
+  const rnd = new Phaser.Math.RandomDataGenerator(['center']);
+
+  poly(g, 0x000000, [up(away(T, c, 2), -1), away(R, c, 4), away(B, c, 3), away(L, c, 2)], 0.22);
+
+  // White walls on a red base.
+  poly(g, CENTER.wallL, [L, B, up(B, wallH), up(L, wallH)]);
+  poly(g, CENTER.wallR, [B, R, up(R, wallH), up(B, wallH)]);
+  poly(g, CENTER.trimL, [L, B, up(B, 3), up(L, 3)]);
+  poly(g, CENTER.trimR, [B, R, up(R, 3), up(B, 3)]);
+  // Corner edge and a red band under the roof.
+  g.fillStyle(0xbfb9ad).fillRect(Math.round(B.x), Math.round(B.y - wallH), 1, wallH - 3);
+  poly(g, CENTER.trimL, [up(L, wallH), up(B, wallH), up(B, wallH - 2), up(L, wallH - 2)]);
+  poly(g, CENTER.trimR, [up(B, wallH), up(R, wallH), up(R, wallH - 2), up(B, wallH - 2)]);
+
+  // Sliding glass doors on the lit wall.
+  const glass = damaged ? CENTER.glassDark : CENTER.glass;
+  poly(g, CENTER.frame, onWall(L, B, 0.3, 11, 0, 11));
+  poly(g, glass, onWall(L, B, 0.32, 4.6, 0, 10));
+  poly(g, glass, onWall(L, B, 0.5, 4.6, 0, 10));
+  if (!damaged) {
+    poly(g, CENTER.glassShine, onWall(L, B, 0.34, 1.2, 4, 5));
+    poly(g, CENTER.glassShine, onWall(L, B, 0.52, 1.2, 4, 5));
+  }
+  // Doormat.
+  const mat = lerp(L, B, 0.48);
+  poly(g, 0x6d7480, [{ x: mat.x - 5, y: mat.y + 1 }, { x: mat.x + 1, y: mat.y + 4 }, { x: mat.x + 4, y: mat.y + 2 }, { x: mat.x - 2, y: mat.y - 1 }], 0.8);
+  // Window band on the shaded wall.
+  poly(g, CENTER.frame, onWall(B, R, 0.12, 20, 6, 6));
+  poly(g, glass, onWall(B, R, 0.14, 8.5, 6.8, 4.4));
+  poly(g, glass, onWall(B, R, 0.48, 8.5, 6.8, 4.4));
+
+  // Hip roof: a short ridge between two sloped ends, overhanging the walls.
+  const tl = up(T, wallH);
+  const tr = up(R, wallH);
+  const bl = up(L, wallH);
+  const br = up(B, wallH);
+  const eave = (p: ScreenPoint) => away(p, up(c, wallH), 2.5);
+  const mid = up(c, wallH + roofH);
+  const ridgeBack = lerp(up(lerp(tl, bl, 0.5), roofH), mid, 0.45);
+  const ridgeFront = lerp(up(lerp(br, tr, 0.5), roofH), mid, 0.45);
+  const [eTL, eTR, eBL, eBR] = [eave(tl), eave(tr), eave(bl), eave(br)];
+  poly(g, CENTER.roof.dark, [eTL, eTR, ridgeFront, ridgeBack]);
+  poly(g, CENTER.roof.dark, [eTL, ridgeBack, eBL]);
+  const front = [ridgeBack, ridgeFront, eBR, eBL];
+  poly(g, CENTER.roof.light, front);
+  poly(g, CENTER.roof.dark, [eBR, eTR, ridgeFront]);
+  // Roof seams and outline.
+  g.lineStyle(1, CENTER.roof.line, 0.8);
+  g.lineBetween(ridgeBack.x, ridgeBack.y, ridgeFront.x, ridgeFront.y);
+  g.lineBetween(ridgeFront.x, ridgeFront.y, eBR.x, eBR.y);
+  g.lineBetween(ridgeBack.x, ridgeBack.y, eBL.x, eBL.y);
+  for (const k of [0.35, 0.7]) {
+    const a = lerp(ridgeBack, eBL, k);
+    const b = lerp(ridgeFront, eBR, k);
+    g.lineStyle(1, CENTER.roof.dark, 0.7).lineBetween(a.x, a.y, b.x, b.y);
+  }
+  g.lineStyle(1, 0xffffff, 0.3).lineBetween(ridgeBack.x, ridgeBack.y + 1, ridgeFront.x, ridgeFront.y + 1);
+  g.lineStyle(1, OUTLINE, 0.6).lineBetween(eBL.x, eBL.y, eBR.x, eBR.y);
+  g.lineBetween(eBR.x, eBR.y, eTR.x, eTR.y);
+
+  if (damaged) {
+    const hole = [lerp(front[0]!, front[3]!, 0.3), lerp(lerp(front[0]!, front[1]!, 0.6), front[2]!, 0.25), lerp(lerp(front[1]!, front[2]!, 0.5), front[3]!, 0.2), lerp(front[3]!, front[2]!, 0.3)];
+    poly(g, 0x2a1e18, hole);
+    g.lineStyle(1, 0x5d5346, 0.9);
+    const crack = (a: ScreenPoint, b: ScreenPoint, t: number) => {
+      let p = up(lerp(a, b, t), wallH - 3);
+      for (let i = 0; i < 4; i++) {
+        const q = { x: p.x + rnd.between(-2, 2), y: p.y + 2.5 };
+        g.lineBetween(p.x, p.y, q.x, q.y);
+        p = q;
+      }
+    };
+    crack(L, B, 0.15);
+    crack(B, R, 0.85);
+    g.fillStyle(0x2a2a2a, 0.3).fillCircle(lerp(L, B, 0.8).x, lerp(L, B, 0.8).y - 10, 4);
+  }
+
+  // The Poké Ball sign over the doors, sitting on the roof's edge.
+  const sign = up(lerp(L, B, 0.47), wallH + 3);
+  const r = 5.5;
+  const tilt = damaged ? 0.35 : 0;
+  g.fillStyle(OUTLINE).fillCircle(sign.x, sign.y, r + 1);
+  g.fillStyle(damaged ? 0x9a3a32 : 0xe8453c).slice(sign.x, sign.y, r, Math.PI + tilt, tilt, false).fillPath();
+  g.fillStyle(damaged ? 0xb9b4aa : 0xf7f7f7).slice(sign.x, sign.y, r, tilt, Math.PI + tilt, false).fillPath();
+  const dx = Math.cos(tilt) * r;
+  const dy = Math.sin(tilt) * r;
+  g.lineStyle(1.5, OUTLINE).lineBetween(sign.x - dx, sign.y - dy, sign.x + dx, sign.y + dy);
+  g.fillStyle(OUTLINE).fillCircle(sign.x, sign.y, 2);
+  g.fillStyle(0xf7f7f7).fillCircle(sign.x, sign.y, 1.1);
+  if (!damaged) g.fillStyle(0xffffff, 0.7).fillRect(Math.round(sign.x - 3), Math.round(sign.y - 4), 2, 1);
+}
+
+function drawRubble(g: Phaser.GameObjects.Graphics, kind: HouseLook, roof: Roof, seed: number): void {
   const c = GROUND;
   const scale = SHAPES[kind].scale;
   const hw = (TILE_W / 2) * scale;
@@ -247,18 +369,20 @@ export function houseRoofIndex(structureId: string): number {
   return h % ROOFS.length;
 }
 
-export const houseTextureKey = (s: Pick<Structure, 'id' | 'kind'>, state: HouseState) =>
-  `house:${s.kind}:${houseRoofIndex(s.id)}:${state}`;
+export const houseTextureKey = (s: Pick<Structure, 'id' | 'kind'>, state: HouseState, look: HouseLook = s.kind) =>
+  look === 'center' ? `house:center:${state}` : `house:${s.kind}:${houseRoofIndex(s.id)}:${state}`;
 
 /** Bakes every texture needed for these structures (skips ones already baked). */
-export function bakeHouseTextures(scene: Phaser.Scene, structures: readonly Structure[]): void {
+export function bakeHouseTextures(scene: Phaser.Scene, structures: readonly Structure[], lookOf: (s: Structure) => HouseLook = (s) => s.kind): void {
   for (const s of structures) {
-    const roof = ROOFS[houseRoofIndex(s.id)]!;
+    const look = lookOf(s);
+    const roof = look === 'center' ? CENTER.roof : ROOFS[houseRoofIndex(s.id)]!;
     for (const state of ['intact', 'damaged', 'rubble'] as const) {
-      const key = houseTextureKey(s, state);
+      const key = houseTextureKey(s, state, look);
       if (scene.textures.exists(key)) continue;
       const g = scene.make.graphics({}, false);
-      if (state === 'rubble') drawRubble(g, s.kind, roof, houseRoofIndex(s.id));
+      if (state === 'rubble') drawRubble(g, look, roof, houseRoofIndex(s.id));
+      else if (look === 'center') drawCenter(g, state === 'damaged');
       else drawHouse(g, s.kind, roof, state === 'damaged', houseRoofIndex(s.id));
       g.generateTexture(key, TEX_W, TEX_H);
       g.destroy();
@@ -270,7 +394,7 @@ export function bakeHouseTextures(scene: Phaser.Scene, structures: readonly Stru
 export const HOUSE_ORIGIN = { x: GROUND.x / TEX_W, y: GROUND.y / TEX_H };
 
 /** Height of the roof top above the ground, for placing the HP bar. */
-export function houseTop(kind: StructureKind): number {
+export function houseTop(kind: HouseLook): number {
   const { wallH, roofH, scale } = SHAPES[kind];
   return wallH + roofH + (TILE_H / 2) * scale * 0.5;
 }

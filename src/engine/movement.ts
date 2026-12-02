@@ -1,3 +1,4 @@
+import { checkRescue } from './objectives';
 import { DIRECTIONS, getUnit, isSolid, samePos, step, tileAt, unitAt, updateUnit } from './grid';
 import { passiveOf, speciesOf } from './species';
 import { canMoveWith } from './statuses';
@@ -90,7 +91,8 @@ export function moveUnit(state: GameState, unitId: string, to: Position): GameSt
   // Volt Switch keeps its leftover movement for after its attack.
   if (passiveOf(unit.species) === 'volt-switch') {
     const stepsUsed = (unit.stepsUsed ?? 0) + cost;
-    return updateUnit(state, unitId, { pos: to, stepsUsed, moved: unit.acted || stepsUsed >= unit.movement + (unit.bonusMove ?? 0) });
+    return checkRescue(updateUnit(state, unitId, { pos: to, stepsUsed, moved: unit.acted || stepsUsed >= unit.movement + (unit.bonusMove ?? 0) }));
   }
-  return updateUnit(state, unitId, { pos: to, moved: true, stepsUsed: (unit.stepsUsed ?? 0) + cost });
+  // Walking onto a cage frees the Pokémon inside (rescue objective).
+  return checkRescue(updateUnit(state, unitId, { pos: to, moved: true, stepsUsed: (unit.stepsUsed ?? 0) + cost }));
 }

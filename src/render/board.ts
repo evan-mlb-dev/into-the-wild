@@ -151,6 +151,62 @@ const pondWater: TopStyle = {
   },
 };
 
+/** Johto in autumn: ochre grass with fallen red and orange leaves. */
+const autumnMeadow: TopStyle = {
+  base: [0xb89a52, 0xb1934d],
+  paint(g, c, rnd) {
+    speckle(g, c, rnd, 0.08, [0xa08440, 0xc9ac63, 0x9c7f3c]);
+    for (let i = 0; i < 5; i++) {
+      const p = randomPoint(c, rnd, 4);
+      const leaf = rnd.pick([0xd9622b, 0xe8a33a, 0xb8432a, 0xf0c14a]);
+      px(g, p.x, p.y, leaf);
+      px(g, p.x + 1, p.y, leaf);
+      px(g, p.x, p.y - 1, 0x6e4a2a);
+    }
+  },
+};
+
+/** Johto's tall grass: rust and amber blades. */
+const autumnGrass: TopStyle = {
+  base: [0xa8742f, 0xa26f2c],
+  paint(g, c, rnd) {
+    speckle(g, c, rnd, 0.1, [0x8f5f24, 0xb98535]);
+    const blades = Array.from({ length: 40 }, () => randomPoint(c, rnd, 3)).sort((a, b) => a.y - b.y);
+    for (const b of blades) {
+      const h = rnd.between(3, 6);
+      for (let i = 0; i < h; i++) {
+        const t = i / (h - 1);
+        px(g, b.x, b.y - i, t < 0.35 ? 0x6e4219 : t < 0.8 ? 0xc97a2e : 0xf0b04a);
+      }
+    }
+  },
+};
+
+/** Olivine's coast: pale sand with shells. */
+const sand: TopStyle = {
+  base: [0xe2cf98, 0xdcc891],
+  paint(g, c, rnd) {
+    speckle(g, c, rnd, 0.1, [0xcdb97f, 0xeedcaa, 0xc7b278]);
+    if (rnd.frac() < 0.3) {
+      const p = randomPoint(c, rnd, 6);
+      px(g, p.x, p.y, 0xf6e9d0);
+      px(g, p.x + 1, p.y, 0xe7b8a8);
+    }
+  },
+};
+
+/** Mt. Silver: packed snow over rock. */
+const snow: TopStyle = {
+  base: [0xe8eef4, 0xe1e8ef],
+  paint(g, c, rnd) {
+    speckle(g, c, rnd, 0.1, [0xd2dbe5, 0xf7fbff, 0xc5cfda]);
+    for (let i = 0; i < 3; i++) {
+      const p = randomPoint(c, rnd, 5);
+      g.fillStyle(0x9aa4ae).fillRect(p.x, p.y, 2, 1);
+    }
+  },
+};
+
 const TOP: Record<Terrain, TopStyle> = {
   plain: meadow,
   grass: tallGrass,
@@ -164,6 +220,25 @@ const EARTH: SideStyle = {
   face: [0x7a5a3b, 0x634831],
   speckles: [0x5b4129, 0x8a6c4c, 0x947f68],
 };
+
+const AUTUMN_EARTH: SideStyle = {
+  lip: [0x9c7a3c, 0x846532],
+  face: [0x7a5a3b, 0x634831],
+  speckles: [0x5b4129, 0x8a6c4c, 0x947f68],
+};
+
+/** Surface style of a tile, by arena first, then by region. */
+function topStyle(state: GameState, terrain: Terrain): TopStyle {
+  if (terrain === 'plain') {
+    if (state.arena === 'cave') return caveFloor;
+    if (state.arena === 'peak') return snow;
+    if (state.arena === 'coast') return sand;
+    if (state.region === 'johto') return autumnMeadow;
+  }
+  if (terrain === 'grass' && state.region === 'johto') return autumnGrass;
+  if (terrain === 'water' && state.arena === 'pond') return pondWater;
+  return TOP[terrain];
+}
 
 const CAVE_SIDE: SideStyle = {
   lip: [0x6a625c, 0x5a534e],
@@ -272,11 +347,10 @@ export function drawBoard(scene: Phaser.Scene, state: GameState, origin: IsoOrig
     // Seeded per tile so the board looks the same on every load.
     const rnd = new Phaser.Math.RandomDataGenerator([`tile-${pos.y * state.width + pos.x}`]);
     // Themed arenas: a cave floor, or a pond with lily pads.
-    const style =
-      state.arena === 'cave' && tile.terrain === 'plain' ? caveFloor : state.arena === 'pond' && tile.terrain === 'water' ? pondWater : TOP[tile.terrain];
+    const style = topStyle(state, tile.terrain);
 
     // Land sides are drawn full height: next to lowered water, their top part stays visible as a bank.
-    drawSides(g, c, SLAB - dip, tile.terrain === 'water' ? WATER_SIDE : state.arena === 'cave' ? CAVE_SIDE : EARTH, rnd);
+    drawSides(g, c, SLAB - dip, tile.terrain === 'water' ? WATER_SIDE : state.arena === 'cave' || state.arena === 'peak' ? CAVE_SIDE : state.region === 'johto' ? AUTUMN_EARTH : EARTH, rnd);
     g.fillStyle(style.base[(pos.x + pos.y) % 2]!).fillPoints(toPoints(diamond(c)), true);
     style.paint(g, c, rnd);
     if (dip > 0) drawBankShadow(g, state, pos, c);

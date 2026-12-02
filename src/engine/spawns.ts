@@ -1,3 +1,4 @@
+import { bumpTally } from './objectives';
 import { dealDamage } from './damage';
 import { getUnit, isSolid, samePos, tileAt, unitAt } from './grid';
 import { speciesOf } from './species';
@@ -34,6 +35,8 @@ export function advanceSpawns(state: GameState): { state: GameState; results: Sp
     const blocker = unitAt(s, spawn.pos);
     if (blocker) {
       s = dealDamage(s, blocker.id, BLOCK_DAMAGE);
+      // "Block the arrivals" objective: only the squad's blocks count.
+      if (blocker.side === 'player') s = bumpTally(s, (t) => ({ blocked: t.blocked + 1 }));
       results.push({ kind: 'blocked', spawn, blockerId: blocker.id, hp: getUnit(s, blocker.id).hp });
       continue;
     }

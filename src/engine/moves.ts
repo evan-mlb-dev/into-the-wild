@@ -62,6 +62,8 @@ export interface MoveDef {
   readonly terrain?: 'water' | 'rock';
   /** Knocking the target out lets the user attack again (Outrage). */
   readonly rampage?: boolean;
+  /** Leaves glowing embers on the hit tile: whoever ends its turn there burns (Slugma). */
+  readonly embers?: boolean;
   /** Self moves: the buff gained. */
   readonly buff?: 'invulnerable' | 'dance';
   readonly description: string;
@@ -70,6 +72,13 @@ export interface MoveDef {
 const move = (m: MoveDef): MoveDef => m;
 
 export const MOVES = {
+  'stone-edge': move({ id: 'stone-edge', name: 'Stone Edge', type: 'rock', category: 'physical', pattern: 'artillery', damage: 3, push: true, description: 'Hurl sharp stones over obstacles: a crushing hit, adjacent units are pushed away.' }),
+  'string-shot': move({ id: 'string-shot', name: 'String Shot', type: 'bug', category: 'special', pattern: 'projectile', damage: 0, push: false, range: 3, inflict: { status: 'rooted', turns: 1 }, description: 'Spit sticky silk at the first target within 3: it cannot move on its next turn.' }),
+  hypnosis: move({ id: 'hypnosis', name: 'Hypnosis', type: 'psychic', category: 'special', pattern: 'melee', damage: 0, push: false, inflict: { status: 'asleep', turns: 1 }, description: 'Stare down an adjacent target: it falls asleep (1).' }),
+  swift: move({ id: 'swift', name: 'Swift', type: 'normal', category: 'special', pattern: 'projectile', damage: 1, push: false, pierce: 1, description: 'Star-shaped rays in a line: hits the first two targets.' }),
+  'ember-lob': move({ id: 'ember-lob', name: 'Lava Spit', type: 'fire', category: 'special', pattern: 'artillery', damage: 1, push: false, embers: true, description: 'Spit lava over obstacles: 1 damage, and the tile glows with embers that burn whoever ends a turn there.' }),
+  'sacred-fire': move({ id: 'sacred-fire', name: 'Sacred Fire', type: 'fire', category: 'special', pattern: 'projectile', damage: 3, push: true, inflict: { status: 'burn', turns: 2 }, description: 'Mystical flames in a line: burns (2) and pushes the first target.' }),
+  'brave-bird': move({ id: 'brave-bird', name: 'Brave Bird', type: 'flying', category: 'physical', pattern: 'melee', damage: 3, push: true, description: 'Dive into an adjacent tile with all its might and push the target back.' }),
   splash: move({ id: 'splash', name: 'Splash', type: 'normal', category: 'physical', pattern: 'self', damage: 0, push: false, description: 'Flops around. Nothing happens.' }),
   fly: move({ id: 'fly', name: 'Fly', type: 'flying', category: 'physical', pattern: 'leap', damage: 1, push: true, range: 4, description: 'Fly over anything to a free tile within 4, then strike and push every adjacent unit.' }),
   'dragon-dance': move({ id: 'dragon-dance', name: 'Dragon Dance', type: 'dragon', category: 'special', pattern: 'self', damage: 0, push: false, buff: 'dance', description: 'A mystic dance: its next attack deals +1 damage, and +1 movement on its next turn.' }),
@@ -214,6 +223,38 @@ export const SPECIES_MOVES: Record<string, readonly MoveId[]> = {
   magnemite: ['thunder-shock', 'flash-cannon'],
   voltorb: ['self-destruct', 'spark'],
   magikarp: ['tackle', 'splash'],
+  // Pokémon to protect: they never act, but every species needs a move list.
+  jigglypuff: ['tackle', 'splash'],
+  slowpoke: ['tackle', 'splash'],
+  chansey: ['tackle', 'splash'],
+  psyduck: ['tackle', 'splash'],
+  // Johto wild Pokémon.
+  sentret: ['scratch', 'quick-attack'],
+  teddiursa: ['scratch', 'crunch'],
+  wooper: ['tackle', 'mud-shot'],
+  hoothoot: ['peck', 'hypnosis'],
+  houndour: ['bite', 'ember'],
+  mareep: ['thunder-shock', 'tackle'],
+  ledyba: ['swift', 'tackle'],
+  slugma: ['ember-lob', 'ember'],
+  spinarak: ['string-shot', 'poison-sting'],
+  pineco: ['self-destruct', 'tackle'],
+  larvitar: ['bite', 'rock-throw'],
+  furret: ['scratch', 'quick-attack'],
+  ursaring: ['scratch', 'crunch'],
+  quagsire: ['tackle', 'mud-shot'],
+  noctowl: ['peck', 'hypnosis'],
+  houndoom: ['bite', 'ember'],
+  flaaffy: ['thunder-shock', 'tackle'],
+  ledian: ['swift', 'tackle'],
+  magcargo: ['ember-lob', 'ember'],
+  ariados: ['string-shot', 'poison-sting'],
+  forretress: ['self-destruct', 'tackle'],
+  pupitar: ['bite', 'rock-throw'],
+  // Johto bosses and legendary.
+  ampharos: ['thunderbolt', 'thunder-shock', 'dragon-pulse'],
+  tyranitar: ['stone-edge', 'crunch', 'earthquake'],
+  'ho-oh': ['sacred-fire', 'brave-bird', 'flame-burst'],
   // Evolved wild forms keep their base form's moves, one damage harder.
   raticate: ['tackle', 'hyper-fang'],
   fearow: ['peck', 'fury-attack'],

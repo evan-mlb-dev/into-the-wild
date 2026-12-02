@@ -252,12 +252,12 @@ export function eventEncounter(run: RunState, node: RunNode): Encounter {
 }
 
 /** Post-battle screen: money is already paid; pick an optional recruit. */
-export function rewardEncounter(money: number, offers: readonly string[], node: RunNode, fainted: readonly string[] = []): Encounter {
+export function rewardEncounter(money: number, offers: readonly string[], node: RunNode, fainted: readonly string[] = [], bonus: readonly string[] = []): Encounter {
   const what = node.kind === 'boss' ? 'boss' : node.kind === 'elite' ? 'elite battle' : 'battle';
   const lost = fainted.length ? ` ${fainted.map((s) => speciesOf(s).name).join(' and ')} fainted and will not come back.` : '';
   return {
     title: 'Victory!',
-    text: `You won the ${what}: +${money} ₽.${lost}${offers.length ? ' Some Pokémon want to join you.' : ''}`,
+    text: `You won the ${what}: +${money} ₽.${bonus.length ? ` ${bonus.join('. ')}.` : ''}${lost}${offers.length ? ' Some Pokémon want to join you.' : ''}`,
     choices: [
       ...offers.map((s) => ({
         id: `recruit-${s}`,

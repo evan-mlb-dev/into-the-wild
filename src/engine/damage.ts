@@ -1,4 +1,5 @@
 import { getUnit, updateUnit } from './grid';
+import { bumpTally } from './objectives';
 import type { Category } from './moves';
 import { speciesOf } from './species';
 import { typeMultiplier, type PokeType } from './types-chart';
@@ -7,7 +8,17 @@ import type { GameState } from './types';
 /** Removes `amount` HP from a unit, never going below 0. A unit at 0 HP is KO. */
 export function dealDamage(state: GameState, unitId: string, amount: number): GameState {
   const unit = getUnit(state, unitId);
-  return updateUnit(state, unitId, { hp: Math.max(0, unit.hp - amount) });
+  const hp = Math.max(0, unit.hp - amount);
+  const s = updateUnit(state, unitId, { hp });
+  const lost = unit.hp - hp;
+  if (lost <= 0 || !s.objective) return s;
+  // Secondary objectives keep count of the squad's wounds and the knock-outs.
+  if (unit.side === 'player') return bumpTally(s, (t) => ({ playerDamage: t.playerDamage + lost }));
+  if (unit.side === 'wild' && hp <= 0) {
+    const leader = s.objective.kind === 'leader' && s.objective.target === unitId && (s.turn ?? 0) <= (s.objective.byTurn ?? Infinity);
+    return bumpTally(s, (t) => ({ wildKOs: t.wildKOs + 1, ...(leader ? { leaderDown: true } : {}) }));
+  }
+  return s;
 }
 
 /**
@@ -18,10 +29,11 @@ export function damageStructure(state: GameState, structureId: string, amount: n
   const target = state.structures?.find((s) => s.id === structureId);
   if (!target) throw new Error(`Unknown structure: ${structureId}`);
   const lost = Math.min(target.hp, Math.max(0, amount));
+  const counted = lost > 0 ? bumpTally(state, (t) => ({ buildingDamage: t.buildingDamage + lost })) : state;
   return {
     lost,
     state: {
-      ...state,
+      ...counted,
       structures: state.structures!.map((s) => (s.id === structureId ? { ...s, hp: s.hp - lost } : s)),
       ...(state.trust !== undefined ? { trust: Math.max(0, state.trust - lost) } : {}),
     },
